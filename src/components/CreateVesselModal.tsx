@@ -5,27 +5,20 @@ import {
   buildShareBaseUrl,
   formatHostForDisplay,
   formatPossessive,
-  generateAccessCode,
-  slugifyOwner,
 } from '../types/vessel';
-
-interface CreatedVesselInfo {
-  ownerName: string;
-  slug: string;
-  accessCode: string;
-  theme: WaterTheme;
-}
 
 interface CreateVesselModalProps {
   mode: 'create' | 'share' | null;
   ownerName: string;
   slug: string;
-  accessCode: string;
-  isUnlocked: boolean;
   currentTheme: WaterTheme;
   onClose: () => void;
   onSwitchMode: (mode: 'create' | 'share') => void;
-  onCreateVessel: (info: CreatedVesselInfo) => void;
+  onCreateVessel: (input: {
+    ownerName: string;
+    theme: WaterTheme;
+    ownerPassword: string;
+  }) => Promise<{ slug: string; ownerName: string }>;
   onNotify: (msg: string, icon?: string) => void;
 }
 
@@ -33,8 +26,6 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
   mode,
   ownerName,
   slug,
-  accessCode,
-  isUnlocked,
   currentTheme,
   onClose,
   onSwitchMode,
@@ -42,18 +33,25 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
   onNotify,
 }) => {
   const [nameInput, setNameInput] = useState('');
-  const [codeInput, setCodeInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmInput, setConfirmInput] = useState('');
   const [selectedTheme, setSelectedTheme] = useState<WaterTheme>(currentTheme);
-  const [justCreated, setJustCreated] = useState<CreatedVesselInfo | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [justCreated, setJustCreated] = useState<{ slug: string; ownerName: string } | null>(null);
 
   useEffect(() => {
     if (mode === 'create') {
       setNameInput('');
-      setCodeInput(generateAccessCode());
+      setPasswordInput('');
+      setConfirmInput('');
       setSelectedTheme(currentTheme);
+      setError('');
       setJustCreated(null);
+      setSubmitting(false);
     } else if (mode === 'share') {
       setJustCreated(null);
+      setError('');
     }
   }, [mode, currentTheme]);
 
@@ -61,36 +59,44 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
 
   const baseUrl = buildShareBaseUrl();
   const displayHost = formatHostForDisplay();
-
   const activeOwner = justCreated ? justCreated.ownerName : ownerName;
   const activeSlug = justCreated ? justCreated.slug : slug;
-  const activeCode = justCreated ? justCreated.accessCode : accessCode;
-  const showPrivateOwnerCredentials = Boolean(justCreated) || isUnlocked;
-
   const publicUrl = `${baseUrl}?v=${activeSlug}`;
-  const ownerUrl = `${baseUrl}?v=${activeSlug}&key=${encodeURIComponent(activeCode)}`;
   const cleanName = formatPossessive(activeOwner);
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
-    `Drop a wish in ${cleanName} 2027 Vessel 💧 ${publicUrl}`
+    `Leave a private New Year gift in ${cleanName} 2027 Vessel 💧 ${publicUrl}`
   )}`;
 
-  const handleSubmitCreate = (e: React.FormEvent) => {
+  const handleSubmitCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     const rawName = nameInput.trim();
     if (!rawName) {
-      onNotify('Please enter your name', '💧');
+      setError('Please enter your name.');
       return;
     }
-    const nextCode = codeInput.trim() || generateAccessCode();
-    const nextSlug = slugifyOwner(rawName);
-    const created: CreatedVesselInfo = {
-      ownerName: rawName,
-      slug: nextSlug,
-      accessCode: nextCode,
-      theme: selectedTheme,
-    };
-    setJustCreated(created);
-    onCreateVessel(created);
+    if (passwordInput.length < 6) {
+      setError('Owner password must be at least 6 characters.');
+      return;
+    }
+    if (passwordInput !== confirmInput) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const created = await onCreateVessel({
+        ownerName: rawName,
+        theme: selectedTheme,
+        ownerPassword: passwordInput,
+      });
+      setJustCreated(created);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create vessel right now.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleCopy = async (text: string, label = 'Copied to clipboard!') => {
@@ -122,14 +128,15 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
       <div className="w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar rounded-[28px] bg-[#FAF7F2] border border-white shadow-2xl p-6 sm:p-8 relative">
         <button
           type="button"
+          disabled={submitting}
           onClick={onClose}
-          className="absolute top-5 right-5 h-9 w-9 rounded-full bg-stone-200/80 hover:bg-stone-300/80 flex items-center justify-center text-stone-700 transition cursor-pointer"
+          className="absolute top-5 right-5 h-9 w-9 rounded-full bg-stone-200/80 hover:bg-stone-300/80 disabled:opacity-50 flex items-center justify-center text-stone-700 transition cursor-pointer"
           aria-label="Close modal"
         >
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -146,10 +153,10 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
               Create Your Own Vessel
             </h2>
             <p className="text-xs text-stone-500 mb-5 leading-relaxed">
-              Starts completely empty—no sample messages. Only you can read wishes inside using your private access code.
+              Starts completely empty with a unique link. Your password is hashed on the server—only you can sign in to open gifts.
             </p>
 
-            <form onSubmit={handleSubmitCreate} className="space-y-4">
+            <form onSubmit={(e) => void handleSubmitCreate(e)} className="space-y-4">
               <div>
                 <label htmlFor="newOwnerName" className="block text-xs font-medium text-stone-600 mb-1.5">
                   Your Name
@@ -158,6 +165,7 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
                   id="newOwnerName"
                   type="text"
                   required
+                  maxLength={50}
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
                   placeholder="e.g., Maya, Rohan, The Squad"
@@ -167,30 +175,35 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="newAccessCode" className="text-xs font-medium text-stone-600">
-                    Private Access Code
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setCodeInput(generateAccessCode())}
-                    className="text-[11px] font-medium text-stone-500 hover:text-stone-800 cursor-pointer"
-                  >
-                    Regenerate
-                  </button>
-                </div>
+                <label htmlFor="newOwnerPassword" className="block text-xs font-medium text-stone-600 mb-1.5">
+                  Owner Password (min 6 chars)
+                </label>
                 <input
-                  id="newAccessCode"
-                  type="text"
+                  id="newOwnerPassword"
+                  type="password"
                   required
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(e.target.value)}
-                  placeholder="Choose a code to unlock wishes"
-                  className="w-full rounded-2xl bg-white border border-stone-200 px-4 py-2.5 text-sm font-mono tracking-wider text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-800/15"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="Used to sign in to your dashboard"
+                  autoComplete="new-password"
+                  className="w-full rounded-2xl bg-white border border-stone-200 px-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-800/15"
                 />
-                <p className="text-[11px] text-stone-400 mt-1">
-                  Save this code—anyone with only the public link cannot read what&apos;s inside.
-                </p>
+              </div>
+
+              <div>
+                <label htmlFor="newOwnerPasswordConfirm" className="block text-xs font-medium text-stone-600 mb-1.5">
+                  Confirm Password
+                </label>
+                <input
+                  id="newOwnerPasswordConfirm"
+                  type="password"
+                  required
+                  value={confirmInput}
+                  onChange={(e) => setConfirmInput(e.target.value)}
+                  placeholder="Re-enter your password"
+                  autoComplete="new-password"
+                  className="w-full rounded-2xl bg-white border border-stone-200 px-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-800/15"
+                />
               </div>
 
               <div>
@@ -216,11 +229,14 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
                 </div>
               </div>
 
+              {error && <p className="text-[11px] text-rose-600 text-center">{error}</p>}
+
               <button
                 type="submit"
-                className="w-full rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 py-3 text-sm font-medium shadow-md transition cursor-pointer"
+                disabled={submitting}
+                className="w-full rounded-full bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-stone-50 py-3 text-sm font-medium shadow-md transition cursor-pointer"
               >
-                Create Blank Vessel
+                {submitting ? 'Creating Vessel...' : 'Create Blank Vessel'}
               </button>
             </form>
           </>
@@ -234,14 +250,14 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
             </h2>
             <p className="text-xs text-stone-500 mb-5 leading-relaxed">
               {justCreated
-                ? 'Your new blank vessel is ready with zero messages inside. Save your access code before sharing.'
-                : 'Send this public link to friends so they can drop a private wish. Other visitors only see sender names.'}
+                ? 'Your blank vessel is live on the server and you are signed in to its Owner Dashboard. Share this link with friends!'
+                : 'Share this single link with friends so they can drop a private gift. Visitors can never read other messages.'}
             </p>
 
             <div className="space-y-4">
               <div>
                 <span className="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1">
-                  Public Share Link (for friends)
+                  Unique Vessel Share Link
                 </span>
                 <div className="flex items-center gap-2">
                   <input
@@ -251,7 +267,7 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => void handleCopy(publicUrl, 'Public link copied!')}
+                    onClick={() => void handleCopy(publicUrl, 'Share link copied!')}
                     className="rounded-xl bg-stone-900 text-white px-3 py-2 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
                   >
                     Copy
@@ -270,54 +286,9 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
                 </a>
               </div>
 
-              {showPrivateOwnerCredentials && (
-                <div className="rounded-2xl bg-amber-50/90 border border-amber-200 p-4 space-y-3">
-                  <div>
-                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-amber-800 mb-1">
-                      Your Private Access Code (keep secret)
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <input
-                        readOnly
-                        value={activeCode}
-                        className="flex-1 rounded-xl bg-white border border-amber-200 px-3 py-2 text-xs font-mono tracking-widest font-semibold text-amber-950"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(activeCode, 'Access code copied!')}
-                        className="rounded-xl bg-amber-900 text-amber-50 px-3 py-2 text-xs font-medium hover:bg-amber-950 transition cursor-pointer"
-                      >
-                        Copy
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-amber-800 mb-1">
-                      Direct Owner Link (opens unlocked)
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <input
-                        readOnly
-                        value={ownerUrl}
-                        className="flex-1 rounded-xl bg-white border border-amber-200 px-3 py-2 text-xs font-mono text-amber-950"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(ownerUrl, 'Owner link copied!')}
-                        className="rounded-xl bg-amber-900 text-amber-50 px-3 py-2 text-xs font-medium hover:bg-amber-950 transition cursor-pointer"
-                      >
-                        Copy
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* WhatsApp / Social Open Graph Preview Card */}
               <div>
                 <span className="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
-                  WhatsApp / Social Link Preview
+                  Link Preview
                 </span>
                 <div className="rounded-2xl overflow-hidden border border-stone-200 bg-white shadow-sm">
                   <div
@@ -336,10 +307,10 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
                       {displayHost}
                     </p>
                     <p className="text-xs font-semibold text-stone-900 mt-0.5">
-                      Drop a wish in {cleanName} 2027 Vessel
+                      Leave a gift in {cleanName} 2027 Vessel
                     </p>
                     <p className="text-[11px] text-stone-500 mt-0.5 leading-snug">
-                      Write a private letter, attach polaroid photos, or record a voice note. No sign-up needed.
+                      Write a private New Year message, attach polaroid photos, or record a voice note.
                     </p>
                   </div>
                 </div>
@@ -359,7 +330,7 @@ export const CreateVesselModal: React.FC<CreateVesselModalProps> = ({
                   onClick={() => onSwitchMode('create')}
                   className="w-full rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 py-2.5 text-xs font-medium transition cursor-pointer"
                 >
-                  Want one in your name? Create Your Own Blank Vessel
+                  Create Your Own Blank Vessel
                 </button>
               )}
             </div>

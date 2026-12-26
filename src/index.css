@@ -156,3 +156,64 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Gift unwrap & reveal animations */
+@keyframes unwrapPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(14px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.02) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes lidLift {
+  0% {
+    transform: translateY(0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-48px) rotate(-8deg) scale(0.85);
+    opacity: 0;
+  }
+}
+
+@keyframes gentleWiggle {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-3deg) scale(1.03); }
+  75% { transform: rotate(3deg) scale(1.03); }
+}
+
+@keyframes confirmFloat {
+  0% {
+    opacity: 0;
+    transform: scale(0.82) translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-unwrap-pop {
+  animation: unwrapPop 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-lid-lift {
+  animation: lidLift 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.animate-confirm-float {
+  animation: confirmFloat 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gift-tile:hover .gift-art {
+  animation: gentleWiggle 0.55s ease-in-out;
+}
+

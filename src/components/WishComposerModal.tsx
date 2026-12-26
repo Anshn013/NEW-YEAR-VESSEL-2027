@@ -1,15 +1,32 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CompressedImage, MOOD_COLORS, MoodKey, PendingWish } from '../types/vessel';
+import {
+  CompressedImage,
+  MAX_MESSAGE_LEN,
+  MAX_SENDER_NAME_LEN,
+  MOOD_COLORS,
+  MoodKey,
+  PendingGiftDraft,
+  WRAP_STYLES,
+  WrapStyle,
+} from '../types/vessel';
 import { compressImageFile } from '../utils/imageCompression';
+import { GiftArtwork } from './GiftArtwork';
 
-const MAX_RECORD_SECS = 180; // 3 minutes max
+const MAX_RECORD_SECS = 120; // 2 minutes max so audio stays comfortably under server limits
 
 interface WishComposerModalProps {
   isOpen: boolean;
   resetSignal: number;
   onClose: () => void;
-  onSubmitDraft: (draft: PendingWish) => void;
+  onSubmitDraft: (draft: PendingGiftDraft) => void;
   onNotify: (msg: string, icon?: string) => void;
+}
+
+function makeIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `idk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export const WishComposerModal: React.FC<WishComposerModalProps> = ({
@@ -21,6 +38,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
 }) => {
   const [senderName, setSenderName] = useState('');
   const [selectedMood, setSelectedMood] = useState<MoodKey>('slate');
+  const [wrapStyle, setWrapStyle] = useState<WrapStyle>('ribbon');
   const [wishText, setWishText] = useState('');
   const [honeypot, setHoneypot] = useState('');
   const [compressedImages, setCompressedImages] = useState<CompressedImage[]>([]);
@@ -30,7 +48,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordedAudioDataUrl, setRecordedAudioDataUrl] = useState<string | null>(null);
   const [recordedDurationStr, setRecordedDurationStr] = useState('0:00');
-  const [recordCountdown, setRecordCountdown] = useState('03:00 left');
+  const [recordCountdown, setRecordCountdown] = useState('02:00 left');
   const [recordStatus, setRecordStatus] = useState('Tap mic to record');
   const [micError, setMicError] = useState(false);
 
@@ -80,7 +98,6 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
     drawIdleWaveform();
   }, [drawIdleWaveform]);
 
-  // Draw idle waveform when modal opens
   useEffect(() => {
     if (isOpen) {
       const t = window.setTimeout(drawIdleWaveform, 50);
@@ -92,7 +109,6 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
     return undefined;
   }, [isOpen, drawIdleWaveform]);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
@@ -102,17 +118,17 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
     };
   }, [stopRecordingCleanup]);
 
-  // Reset form after wish is finalized
   useEffect(() => {
     if (resetSignal === 0) return;
     setSenderName('');
     setSelectedMood('slate');
+    setWrapStyle('ribbon');
     setWishText('');
     setHoneypot('');
     setCompressedImages([]);
     setRecordedAudioDataUrl(null);
     setRecordedDurationStr('0:00');
-    setRecordCountdown('03:00 left');
+    setRecordCountdown('02:00 left');
     setRecordStatus('Tap mic to record');
     setMicError(false);
     drawIdleWaveform();
@@ -168,7 +184,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
-      const recorder = new MediaRecorder(stream);
+      const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
       mediaRecorderRef.current = recorder;
 
       const AudioContextCtor =
@@ -188,7 +204,13 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
 
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const baseMime = (recorder.mimeType || 'audio/webm').split(';')[0];
+        const blob = new Blob(audioChunksRef.current, { type: baseMime });
+        if (blob.size > 1_250_000) {
+          onNotify('Voice note is too large—try a shorter recording.', '⚠️');
+          stopRecordingCleanup();
+          return;
+        }
         const reader = new FileReader();
         reader.onloadend = () => {
           setRecordedAudioDataUrl(typeof reader.result === 'string' ? reader.result : null);
@@ -227,7 +249,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
   const handleDiscardAudio = () => {
     setRecordedAudioDataUrl(null);
     setRecordedDurationStr('0:00');
-    setRecordCountdown('03:00 left');
+    setRecordCountdown('02:00 left');
     setRecordStatus('Tap mic to record');
     drawIdleWaveform();
   };
@@ -237,13 +259,17 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
     const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
     const remaining = 3 - compressedImages.length;
     if (remaining <= 0) {
-      onNotify('Maximum 3 photos per wish', '📷');
+      onNotify('Maximum 3 photos per gift', '📷');
       return;
     }
     const next: CompressedImage[] = [];
     for (const file of files.slice(0, remaining)) {
       try {
         const res = await compressImageFile(file);
+        if (res.dataUrl.length > 550_000) {
+          onNotify('A photo was too large even after compression.', '⚠️');
+          continue;
+        }
         next.push(res);
       } catch {
         onNotify('Could not process one of the photos', '⚠️');
@@ -267,31 +293,24 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
       handleClose();
       return;
     }
-    const name = senderName.trim() || 'Anonymous';
     const message = wishText.trim();
     if (!message && compressedImages.length === 0 && !recordedAudioDataUrl) {
       onNotify('Add a message, photo, or voice note', '💧');
       return;
     }
-    const today = new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    if (message.length > MAX_MESSAGE_LEN) {
+      onNotify(`Message must be under ${MAX_MESSAGE_LEN} characters`, '⚠️');
+      return;
+    }
 
     onSubmitDraft({
-      id: `w_${Date.now()}`,
-      name,
-      date: today,
+      idempotencyKey: makeIdempotencyKey(),
+      senderName: senderName.trim().slice(0, MAX_SENDER_NAME_LEN) || 'Anonymous',
       mood: selectedMood,
-      message:
-        message ||
-        (recordedAudioDataUrl
-          ? 'Sent a voice note for 2027.'
-          : 'Shared a polaroid memory for 2027.'),
+      wrapStyle,
+      message,
       images: compressedImages.map((img) => ({ dataUrl: img.dataUrl })),
       audioUrl: recordedAudioDataUrl,
-      hasMockVoice: false,
       voiceDuration: recordedDurationStr || '0:05',
     });
   };
@@ -308,7 +327,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
           type="button"
           onClick={handleClose}
           className="absolute top-5 right-5 h-9 w-9 rounded-full bg-stone-200/80 hover:bg-stone-300/80 flex items-center justify-center text-stone-700 transition cursor-pointer"
-          aria-label="Close composer"
+          aria-label="Close gift composer"
         >
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -319,11 +338,10 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
           <span className="text-[11px] uppercase tracking-[0.2em] text-stone-500 font-medium">
             No sign-up needed
           </span>
-          <h2 className="font-serif text-3xl sm:text-4xl text-stone-900 mt-1">Drop a Wish</h2>
+          <h2 className="font-serif text-3xl sm:text-4xl text-stone-900 mt-1">Wrap a Gift</h2>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Anti-spam honeypot field */}
           <input
             type="text"
             name="website_url"
@@ -335,6 +353,34 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
             aria-hidden="true"
           />
 
+          {/* Gift Wrap Style Picker */}
+          <div>
+            <span className="block text-xs font-medium text-stone-600 mb-2">Choose Gift Wrap</span>
+            <div className="grid grid-cols-4 gap-2">
+              {WRAP_STYLES.map((style) => {
+                const active = wrapStyle === style.key;
+                return (
+                  <button
+                    key={style.key}
+                    type="button"
+                    onClick={() => setWrapStyle(style.key)}
+                    className={`rounded-2xl p-2 flex flex-col items-center gap-1 border transition cursor-pointer ${
+                      active
+                        ? 'bg-white border-stone-900 shadow-sm'
+                        : 'bg-white/60 border-stone-200/80 hover:bg-white'
+                    }`}
+                    title={style.desc}
+                  >
+                    <GiftArtwork wrapStyle={style.key} mood={selectedMood} size="sm" />
+                    <span className="text-[10px] font-medium text-stone-700 leading-tight text-center">
+                      {style.label.split(' ')[0]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Sender Name + Mood Color Dot */}
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
             <div className="sm:col-span-3">
@@ -344,6 +390,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
               <input
                 id="senderName"
                 type="text"
+                maxLength={MAX_SENDER_NAME_LEN}
                 value={senderName}
                 onChange={(e) => setSenderName(e.target.value)}
                 placeholder="Anonymous"
@@ -352,7 +399,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <span className="block text-xs font-medium text-stone-600 mb-1.5">Mood Dot</span>
+              <span className="block text-xs font-medium text-stone-600 mb-1.5">Gift Tint</span>
               <div className="flex items-center gap-2 bg-white border border-stone-200 rounded-2xl px-3 py-2 justify-between">
                 {(Object.keys(MOOD_COLORS) as MoodKey[]).map((key) => {
                   const active = selectedMood === key;
@@ -373,22 +420,27 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
             </div>
           </div>
 
-          {/* Unlimited Message Textarea */}
+          {/* Message Textarea with enforced length limit */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label htmlFor="wishText" className="text-xs font-medium text-stone-600">
                 Your Message
               </label>
-              <span className="text-[11px] text-stone-400">
-                {wishText.length > 0 ? `${wishText.length} chars • No limit` : 'No character limit'}
+              <span
+                className={`text-[11px] font-mono ${
+                  wishText.length > MAX_MESSAGE_LEN * 0.9 ? 'text-amber-700' : 'text-stone-400'
+                }`}
+              >
+                {wishText.length}/{MAX_MESSAGE_LEN}
               </span>
             </div>
             <textarea
               id="wishText"
               rows={4}
+              maxLength={MAX_MESSAGE_LEN}
               value={wishText}
               onChange={(e) => setWishText(e.target.value)}
-              placeholder="Write as little or as much as you want—a quick wish or a full letter for 2027..."
+              placeholder="Write a heartfelt New Year note, favorite memory, or wish for 2027..."
               className="w-full rounded-2xl bg-white border border-stone-200 px-4 py-3 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-800/15 focus:border-stone-400 transition resize-y"
             />
           </div>
@@ -397,7 +449,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-medium text-stone-600">
-                Polaroid Photos <span className="text-stone-400">(up to 3, auto-compressed)</span>
+                Polaroid Photos <span className="text-stone-400">(optional, up to 3)</span>
               </label>
               <span className="text-[11px] text-stone-400">{compressedImages.length}/3</span>
             </div>
@@ -435,7 +487,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
                   <circle cx="8.5" cy="8.5" r="1.5" />
                   <path d="M21 15l-5-5L5 21" />
                 </svg>
-                <span>Tap to add photos (auto-resized to ~1200px WebP/JPEG)</span>
+                <span>Tap to attach photos (auto-compressed)</span>
               </div>
             </div>
 
@@ -465,7 +517,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-medium text-stone-600">
-                Voice Note <span className="text-stone-400">(optional, 3:00 max)</span>
+                Voice Note <span className="text-stone-400">(optional, 2:00 max)</span>
               </label>
               <span className="text-[11px] font-mono text-stone-400">{recordCountdown}</span>
             </div>
@@ -509,7 +561,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
 
               {micError && (
                 <p className="mt-2.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                  Microphone access is unavailable in this browser frame. You can still attach photos and write an unlimited message!
+                  Microphone access is unavailable here. You can still attach photos and write a message!
                 </p>
               )}
             </div>
@@ -519,7 +571,7 @@ export const WishComposerModal: React.FC<WishComposerModalProps> = ({
             type="submit"
             className="w-full rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 py-3.5 text-sm font-medium shadow-lg shadow-stone-900/15 transition cursor-pointer"
           >
-            Drop Wish
+            Continue to Wrap
           </button>
         </form>
       </div>

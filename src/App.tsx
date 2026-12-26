@@ -1,67 +1,84 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessCodeModal } from './components/AccessCodeModal';
+import { ConfirmationModal } from './components/ConfirmationModal';
 import { CreateVesselModal } from './components/CreateVesselModal';
 import { DeliveryChoiceModal } from './components/DeliveryChoiceModal';
 import { DetailModal } from './components/DetailModal';
+import { OwnerDashboardModal } from './components/OwnerDashboardModal';
 import { WaterCanvas } from './components/WaterCanvas';
 import { WishCard } from './components/WishCard';
 import { WishComposerModal } from './components/WishComposerModal';
 import {
-  PendingWish,
-  VesselState,
+  GiftFilter,
+  OwnerDashboardData,
+  OwnerGift,
+  PendingGiftDraft,
+  PublicGift,
+  PublicVessel,
   WATER_THEMES,
   WaterTheme,
-  Wish,
-  WishFilter,
   formatPossessive,
   getCountdownString,
+  readSlugFromUrl,
 } from './types/vessel';
 import {
-  createBlankVessel,
-  loadMyWishIds,
-  loadVesselState,
-  readUrlParams,
-  saveMyWishIds,
-  saveVesselState,
-} from './utils/storage';
+  ApiError,
+  claimOwnerPassword,
+  createVessel,
+  deleteOwnerGift,
+  exportOwnerGiftsJson,
+  fetchOwnerGifts,
+  fetchPublicVessel,
+  loginOwner,
+  logoutOwner,
+  openOwnerGift,
+  submitGift,
+  updateOwnerTheme,
+} from './utils/api';
 
 interface DeviceOrientationEventWithPermission extends EventTarget {
   requestPermission?: () => Promise<'granted' | 'denied'>;
 }
 
+function escapeCsvCell(value: string): string {
+  const str = String(value ?? '');
+  const formulaSafe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${formulaSafe.replace(/"/g, '""')}"`;
+}
+
 export default function App() {
-  const [vessel, setVessel] = useState<VesselState>(() => {
-    const { slug } = readUrlParams();
-    return loadVesselState(slug);
-  });
+  const [slug, setSlug] = useState<string>(() => readSlugFromUrl());
+  const [vessel, setVessel] = useState<PublicVessel | null>(null);
+  const [localTheme, setLocalTheme] = useState<WaterTheme>('slate');
+  const [loadingVessel, setLoadingVessel] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
-    const { slug, key } = readUrlParams();
-    if (!key) return false;
-    const loaded = loadVesselState(slug);
-    return key.toLowerCase() === loaded.accessCode.toLowerCase();
-  });
+  // Auth token kept strictly in React memory (never localStorage/sessionStorage or URL)
+  const [ownerToken, setOwnerToken] = useState<string | null>(null);
+  const [ownerData, setOwnerData] = useState<OwnerDashboardData | null>(null);
+  const [ownerLoading, setOwnerLoading] = useState(false);
 
-  const [myWishIds, setMyWishIds] = useState<string[]>(() => {
-    const { slug } = readUrlParams();
-    return loadMyWishIds(slug || 'anshin-2027');
-  });
-
-  const [filter, setFilter] = useState<WishFilter>('all');
+  const [filter, setFilter] = useState<GiftFilter>('all');
   const [depthPct, setDepthPct] = useState(0);
   const [splashCount, setSplashCount] = useState(0);
   const [tiltEnabled, setTiltEnabled] = useState(false);
   const [countdown, setCountdown] = useState(() => getCountdownString());
 
-  // Modals state
+  // Modals
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [composerResetSignal, setComposerResetSignal] = useState(0);
-  const [pendingWish, setPendingWish] = useState<PendingWish | null>(null);
-  const [selectedWish, setSelectedWish] = useState<Wish | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<PendingGiftDraft | null>(null);
+  const [isSubmittingGift, setIsSubmittingGift] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmedGift, setConfirmedGift] = useState<PublicGift | null>(null);
+
+  const [selectedPublicGift, setSelectedPublicGift] = useState<PublicGift | null>(null);
+  const [selectedOwnerGift, setSelectedOwnerGift] = useState<OwnerGift | null>(null);
   const [vesselModalMode, setVesselModalMode] = useState<'create' | 'share' | null>(null);
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
+  const [isDashboardOpen, setIsDashboardOpen] = useState(false);
 
-  // Toast state
+  // Toast
   const [toast, setToast] = useState<{ msg: string; icon: string; visible: boolean }>({
     msg: 'Saved',
     icon: '✨',
@@ -69,22 +86,49 @@ export default function App() {
   });
   const toastTimerRef = useRef<number | null>(null);
 
-  // Audio playback state
+  // Audio playback
   const [activeAudioId, setActiveAudioId] = useState<string | null>(null);
   const [audioProgressPct, setAudioProgressPct] = useState(0);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const showToast = useCallback((msg: string, icon = '✨') => {
     setToast({ msg, icon, visible: true });
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => {
       setToast((prev) => ({ ...prev, visible: false }));
-    }, 2800);
+    }, 3000);
   }, []);
 
-  // Cleanup timers and audio on unmount
+  const loadPublic = useCallback(async (targetSlug: string) => {
+    setLoadingVessel(true);
+    setLoadError(null);
+    try {
+      const data = await fetchPublicVessel(targetSlug);
+      setVessel(data);
+      setLocalTheme(data.theme);
+    } catch (err) {
+      setVessel(null);
+      setLoadError(
+        err instanceof Error ? err.message : 'Unable to load this vessel. Please check your connection.'
+      );
+    } finally {
+      setLoadingVessel(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPublic(slug);
+  }, [slug, loadPublic]);
+
+  useEffect(() => {
+    document.body.dataset.theme = localTheme;
+  }, [localTheme]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setCountdown(getCountdownString()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -93,24 +137,6 @@ export default function App() {
         activeAudioRef.current = null;
       }
     };
-  }, []);
-
-  // Sync body theme attribute and persist vessel state in localStorage
-  useEffect(() => {
-    document.body.dataset.theme = vessel.theme;
-    saveVesselState(vessel);
-  }, [vessel]);
-
-  useEffect(() => {
-    saveMyWishIds(vessel.slug, myWishIds);
-  }, [vessel.slug, myWishIds]);
-
-  // Live countdown ticker for sealed capsules
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setCountdown(getCountdownString());
-    }, 1000);
-    return () => window.clearInterval(id);
   }, []);
 
   const stopAllAudio = useCallback(() => {
@@ -123,18 +149,17 @@ export default function App() {
   }, []);
 
   const handleToggleVoice = useCallback(
-    (wish: Wish, e: React.MouseEvent) => {
+    (giftId: string, audioUrl: string, e: React.MouseEvent) => {
       e.stopPropagation();
-      if (activeAudioId === wish.id) {
+      if (activeAudioId === giftId) {
         stopAllAudio();
         return;
       }
       stopAllAudio();
-      if (!wish.audioUrl) return;
-      setActiveAudioId(wish.id);
+      setActiveAudioId(giftId);
       setAudioProgressPct(0);
 
-      const audio = new Audio(wish.audioUrl);
+      const audio = new Audio(audioUrl);
       activeAudioRef.current = audio;
       audio.ontimeupdate = () => {
         setAudioProgressPct(audio.duration ? (audio.currentTime / audio.duration) * 100 : 0);
@@ -149,13 +174,289 @@ export default function App() {
     setSplashCount((c) => c + 1);
   }, []);
 
-  const handleSetTheme = useCallback(
-    (theme: WaterTheme) => {
-      setVessel((prev) => ({ ...prev, theme }));
-      triggerSplash();
+  const refreshOwnerDashboard = useCallback(
+    async (targetSlug: string, token: string) => {
+      setOwnerLoading(true);
+      try {
+        const dash = await fetchOwnerGifts(targetSlug, token);
+        setOwnerData(dash);
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          setOwnerToken(null);
+          setOwnerData(null);
+          setIsDashboardOpen(false);
+          showToast('Session expired—please sign in again.', '🔒');
+        } else {
+          showToast(err instanceof Error ? err.message : 'Failed to load gifts.', '⚠️');
+        }
+      } finally {
+        setOwnerLoading(false);
+      }
     },
-    [triggerSplash]
+    [showToast]
   );
+
+  const handleOpenOwnerArea = () => {
+    if (ownerToken) {
+      setIsDashboardOpen(true);
+      void refreshOwnerDashboard(slug, ownerToken);
+    } else {
+      setIsAccessModalOpen(true);
+    }
+  };
+
+  const handleLoginOwner = async (password: string) => {
+    const res = await loginOwner(slug, password);
+    setOwnerToken(res.ownerToken);
+    setIsAccessModalOpen(false);
+    setIsDashboardOpen(true);
+    showToast('Signed in to your private Owner Dashboard', '🔓');
+    await refreshOwnerDashboard(slug, res.ownerToken);
+  };
+
+  const handleClaimOwner = async (password: string) => {
+    const res = await claimOwnerPassword(slug, password);
+    setOwnerToken(res.ownerToken);
+    setVessel((prev) => (prev ? { ...prev, isClaimed: true } : prev));
+    setIsAccessModalOpen(false);
+    setIsDashboardOpen(true);
+    showToast('Owner password saved!', '🔑');
+    await refreshOwnerDashboard(slug, res.ownerToken);
+  };
+
+  const handleSignOut = async () => {
+    const tokenToRevoke = ownerToken;
+    stopAllAudio();
+    setOwnerToken(null);
+    setOwnerData(null);
+    setSelectedOwnerGift(null);
+    setIsDashboardOpen(false);
+    if (tokenToRevoke) {
+      await logoutOwner(slug, tokenToRevoke).catch(() => {});
+    }
+    showToast('Signed out safely', '🔒');
+  };
+
+  const handleCreateVessel = async (input: {
+    ownerName: string;
+    theme: WaterTheme;
+    ownerPassword: string;
+  }) => {
+    const created = await createVessel(input);
+    stopAllAudio();
+    setSelectedPublicGift(null);
+    setSelectedOwnerGift(null);
+    setIsDashboardOpen(false);
+    setFilter('all');
+
+    setSlug(created.slug);
+    setVessel({
+      slug: created.slug,
+      ownerName: created.ownerName,
+      theme: created.theme,
+      createdAt: created.createdAt,
+      giftCount: 0,
+      isClaimed: true,
+      usesEnvPasscode: false,
+      gifts: [],
+    });
+    setLocalTheme(created.theme);
+    setOwnerToken(created.ownerToken);
+    setOwnerData({
+      slug: created.slug,
+      ownerName: created.ownerName,
+      theme: created.theme,
+      stats: { totalCount: 0, sealedCount: 0, unopenedCount: 0, openableCount: 0 },
+      gifts: [],
+    });
+
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('v', created.slug);
+      url.searchParams.delete('key');
+      window.history.replaceState({}, '', url.toString());
+    }
+
+    triggerSplash();
+    showToast('Your blank vessel is live!', '✨');
+    return { slug: created.slug, ownerName: created.ownerName };
+  };
+
+  const handleSubmitDraft = (draft: PendingGiftDraft) => {
+    setSubmitError(null);
+    setPendingDraft(draft);
+  };
+
+  const handleFinalizeGift = async (isSealed: boolean) => {
+    if (!pendingDraft || isSubmittingGift) return;
+    setIsSubmittingGift(true);
+    setSubmitError(null);
+    try {
+      const res = await submitGift(slug, pendingDraft, isSealed);
+      setVessel((prev) => {
+        if (!prev) return prev;
+        const exists = prev.gifts.some((g) => g.id === res.gift.id);
+        return {
+          ...prev,
+          giftCount: res.giftCount,
+          gifts: exists ? prev.gifts : [res.gift, ...prev.gifts],
+        };
+      });
+      setPendingDraft(null);
+      setIsComposerOpen(false);
+      setComposerResetSignal((n) => n + 1);
+      setConfirmedGift(res.gift);
+      triggerSplash();
+      if (ownerToken && isDashboardOpen) {
+        void refreshOwnerDashboard(slug, ownerToken);
+      }
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Network error—please check your connection and retry.'
+      );
+    } finally {
+      setIsSubmittingGift(false);
+    }
+  };
+
+  const handleOpenOwnerGift = async (gift: OwnerGift) => {
+    if (gift.isLockedUntilNewYear) {
+      setSelectedOwnerGift(gift);
+      return;
+    }
+    if (!ownerToken) return;
+    try {
+      const res = await openOwnerGift(slug, gift.id, ownerToken);
+      setSelectedOwnerGift(res.gift);
+      setOwnerData((prev) => {
+        if (!prev) return prev;
+        const nextGifts = prev.gifts.map((g) => (g.id === res.gift.id ? res.gift : g));
+        const sealedCount = nextGifts.filter((g) => g.isLockedUntilNewYear).length;
+        const unopenedCount = nextGifts.filter(
+          (g) => !g.isLockedUntilNewYear && !g.isOpenedByOwner
+        ).length;
+        return {
+          ...prev,
+          gifts: nextGifts,
+          stats: {
+            totalCount: nextGifts.length,
+            sealedCount,
+            unopenedCount,
+            openableCount: nextGifts.length - sealedCount,
+          },
+        };
+      });
+      setVessel((prev) =>
+        prev
+          ? {
+              ...prev,
+              gifts: prev.gifts.map((g) =>
+                g.id === res.gift.id ? { ...g, isOpenedByOwner: true } : g
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not open gift.', '⚠️');
+    }
+  };
+
+  const handleDeleteOwnerGift = async (giftId: string) => {
+    if (!ownerToken) return;
+    try {
+      const res = await deleteOwnerGift(slug, giftId, ownerToken);
+      if (activeAudioId === giftId) stopAllAudio();
+      setVessel((prev) =>
+        prev
+          ? {
+              ...prev,
+              giftCount: res.giftCount,
+              gifts: prev.gifts.filter((g) => g.id !== giftId),
+            }
+          : prev
+      );
+      setOwnerData((prev) => {
+        if (!prev) return prev;
+        const nextGifts = prev.gifts.filter((g) => g.id !== giftId);
+        const sealedCount = nextGifts.filter((g) => g.isLockedUntilNewYear).length;
+        const unopenedCount = nextGifts.filter(
+          (g) => !g.isLockedUntilNewYear && !g.isOpenedByOwner
+        ).length;
+        return {
+          ...prev,
+          gifts: nextGifts,
+          stats: {
+            totalCount: nextGifts.length,
+            sealedCount,
+            unopenedCount,
+            openableCount: nextGifts.length - sealedCount,
+          },
+        };
+      });
+      showToast('Gift deleted', '🗑️');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete gift.', '⚠️');
+    }
+  };
+
+  const handleChangeOwnerTheme = async (theme: WaterTheme) => {
+    setLocalTheme(theme);
+    triggerSplash();
+    if (!ownerToken) return;
+    try {
+      await updateOwnerTheme(slug, theme, ownerToken);
+      setVessel((prev) => (prev ? { ...prev, theme } : prev));
+      setOwnerData((prev) => (prev ? { ...prev, theme } : prev));
+      showToast('Saved vessel theme', '🎨');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save theme.', '⚠️');
+    }
+  };
+
+  const handleExportJson = async () => {
+    if (!ownerToken) return;
+    try {
+      const blob = await exportOwnerGiftsJson(slug, ownerToken);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slug}-gifts.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Exported gifts as JSON', '📥');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Export failed.', '⚠️');
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!ownerData) return;
+    const header = ['Sender', 'Date', 'Status', 'Wrap Style', 'Message', 'Has Photos', 'Has Voice'];
+    const rows = ownerData.gifts.map((g) => [
+      escapeCsvCell(g.senderName),
+      escapeCsvCell(g.date),
+      escapeCsvCell(
+        g.isLockedUntilNewYear ? 'Sealed until Jan 1, 2027' : g.isOpenedByOwner ? 'Opened' : 'Unopened'
+      ),
+      escapeCsvCell(g.wrapStyle),
+      escapeCsvCell(g.isLockedUntilNewYear ? '[Sealed until Jan 1, 2027]' : g.message || ''),
+      escapeCsvCell(g.hasPhotos ? 'Yes' : 'No'),
+      escapeCsvCell(g.hasVoice ? 'Yes' : 'No'),
+    ]);
+    const csv = [header.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}-gifts.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Exported gifts as CSV', '📥');
+  };
 
   const handleToggleTilt = async () => {
     if (tiltEnabled) {
@@ -185,100 +486,19 @@ export default function App() {
     }
   };
 
-  const handleVerifyAccessCode = (enteredCode: string): boolean => {
-    if (enteredCode.trim().toLowerCase() === vessel.accessCode.trim().toLowerCase()) {
-      setIsUnlocked(true);
-      setIsAccessModalOpen(false);
-      showToast('Access unlocked — you can read all open wishes', '🔓');
-      return true;
-    }
-    return false;
-  };
-
-  const handleLock = () => {
-    stopAllAudio();
-    setIsUnlocked(false);
-    setSelectedWish(null);
-    showToast('Locked — only sender names are visible', '🔒');
-  };
-
-  const handleDeleteWish = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!isUnlocked) return;
-    if (activeAudioId === id) {
-      stopAllAudio();
-    }
-    setVessel((prev) => ({
-      ...prev,
-      wishes: prev.wishes.filter((w) => w.id !== id),
-    }));
-    showToast('Wish deleted', '🗑️');
-  };
-
-  const handleSubmitDraft = (draft: PendingWish) => {
-    setPendingWish(draft);
-  };
-
-  const handleFinalizeWish = (isSealed: boolean) => {
-    if (!pendingWish) return;
-    const finalized: Wish = { ...pendingWish, isSealed };
-    setVessel((prev) => ({
-      ...prev,
-      wishes: [finalized, ...prev.wishes],
-    }));
-    setMyWishIds((prev) => [finalized.id, ...prev]);
-    setPendingWish(null);
-    setIsComposerOpen(false);
-    setComposerResetSignal((n) => n + 1);
-    triggerSplash();
-    showToast(
-      isSealed ? 'Sealed until Jan 1, 2027!' : `Sent privately to ${vessel.ownerName.trim() || 'Anshin'}!`,
-      isSealed ? '🔒' : '🌊'
-    );
-  };
-
-  const handleCreateVessel = (info: {
-    ownerName: string;
-    slug: string;
-    accessCode: string;
-    theme: WaterTheme;
-  }) => {
-    stopAllAudio();
-    setSelectedWish(null);
-    setFilter('all');
-
-    const blankVessel = createBlankVessel(info.ownerName, info.slug, info.accessCode, info.theme);
-    saveVesselState(blankVessel);
-    saveMyWishIds(blankVessel.slug, []);
-
-    setVessel(blankVessel);
-    setMyWishIds([]);
-    setIsUnlocked(true);
-
-    if (typeof window !== 'undefined' && window.history && window.history.replaceState) {
-      const url = new URL(window.location.href);
-      url.searchParams.set('v', blankVessel.slug);
-      url.searchParams.delete('key');
-      window.history.replaceState({}, '', url.toString());
-    }
-
-    triggerSplash();
-    showToast('Blank vessel created!', '✨');
-  };
-
-  const filteredWishes = vessel.wishes.filter((w) => {
-    if (filter === 'open') return !w.isSealed;
-    if (filter === 'sealed') return Boolean(w.isSealed);
+  const ownerDisplayName = vessel?.ownerName || 'Anshin';
+  const cleanPossessive = formatPossessive(ownerDisplayName);
+  const filteredGifts = (vessel?.gifts || []).filter((g) => {
+    if (filter === 'open') return !g.isSealed;
+    if (filter === 'sealed') return g.isSealed;
     return true;
   });
-
-  const cleanPossessive = formatPossessive(vessel.ownerName);
 
   return (
     <>
       {/* Full-screen Dynamic Water Physics Canvas */}
       <WaterCanvas
-        theme={vessel.theme}
+        theme={localTheme}
         splashCount={splashCount}
         tiltEnabled={tiltEnabled}
         onDepthChange={setDepthPct}
@@ -290,34 +510,21 @@ export default function App() {
         <div className="sticky top-0 z-30 w-full bg-white/75 backdrop-blur-md border-b border-stone-200/70">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
             <div className="flex items-center gap-2">
-              {isUnlocked ? (
-                <button
-                  type="button"
-                  onClick={handleLock}
-                  className="rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200/70"
-                >
-                  <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 019.9-1" />
-                  </svg>
-                  <span>Unlocked • Lock</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsAccessModalOpen(true)}
-                  className="rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 bg-white text-stone-700 border-stone-300 hover:bg-stone-50"
-                >
-                  <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
-                    />
-                  </svg>
-                  <span>Have an access code?</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleOpenOwnerArea}
+                className={`rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 ${
+                  ownerToken
+                    ? 'bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200/70'
+                    : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                }`}
+              >
+                <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" />
+                  <path d={ownerToken ? 'M7 11V7a5 5 0 019.9-1' : 'M7 11V7a5 5 0 0110 0v4'} />
+                </svg>
+                <span>{ownerToken ? 'Owner Dashboard' : 'Owner Sign In'}</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2 ml-auto">
@@ -345,11 +552,7 @@ export default function App() {
           <div className="flex items-center gap-2.5">
             <div className="h-9 w-9 rounded-2xl bg-stone-900 text-stone-50 flex items-center justify-center shadow-sm">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"
-                />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z" />
               </svg>
             </div>
             <div className="leading-tight">
@@ -379,198 +582,191 @@ export default function App() {
           </div>
         </header>
 
-        {/* Owner Unlocked Banner */}
-        {isUnlocked && (
-          <div className="max-w-4xl mx-auto px-5 sm:px-8 mt-4 w-full">
-            <div className="rounded-2xl bg-amber-50/90 border border-amber-200/90 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 shadow-sm">
-              <div className="flex items-center gap-2">
-                <svg
-                  className="w-4 h-4 text-amber-700 flex-shrink-0"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
+        {/* Loading / Error State */}
+        {loadingVessel ? (
+          <main className="flex-1 flex items-center justify-center px-6 py-24">
+            <div className="glass-card rounded-[28px] px-8 py-10 text-center">
+              <p className="font-serif italic text-2xl text-stone-800">Preparing vessel...</p>
+            </div>
+          </main>
+        ) : loadError || !vessel ? (
+          <main className="flex-1 flex items-center justify-center px-6 py-24">
+            <div className="glass-card rounded-[32px] max-w-md w-full px-7 py-12 text-center space-y-4">
+              <h1 className="font-serif text-3xl text-stone-900">Vessel Unavailable</h1>
+              <p className="text-sm text-stone-600">{loadError || 'We could not find this vessel link.'}</p>
+              <div className="flex items-center justify-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => void loadPublic(slug)}
+                  className="rounded-full bg-stone-900 text-white px-5 py-2.5 text-xs font-medium cursor-pointer"
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                  />
-                </svg>
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVesselModalMode('create')}
+                  className="rounded-full bg-white border border-stone-200 text-stone-800 px-5 py-2.5 text-xs font-medium cursor-pointer"
+                >
+                  Create Your Own
+                </button>
+              </div>
+            </div>
+          </main>
+        ) : (
+          <>
+            {/* Hero Section */}
+            <section className="w-full max-w-4xl mx-auto px-5 sm:px-8 pt-10 sm:pt-14 pb-8 text-center">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/80 backdrop-blur-md border border-stone-200/80 px-4 py-1.5 text-xs font-medium text-stone-700 shadow-sm mb-6">
+                <span className="h-2 w-2 rounded-full bg-sky-500" />
                 <span>
-                  <strong>Access unlocked.</strong> You can read open wishes and delete unwanted ones. Sealed wishes stay locked until Jan 1, 2027.
+                  Private 2027 Time Capsule • Only {ownerDisplayName} can unwrap gifts
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setVesselModalMode('share')}
-                className="font-semibold underline underline-offset-2 text-amber-900 hover:text-amber-950 cursor-pointer"
-              >
-                View Link &amp; Code
-              </button>
-            </div>
-          </div>
-        )}
 
-        {/* Hero Section */}
-        <section className="w-full max-w-4xl mx-auto px-5 sm:px-8 pt-10 sm:pt-14 pb-8 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/80 backdrop-blur-md border border-stone-200/80 px-4 py-1.5 text-xs font-medium text-stone-700 shadow-sm mb-6">
-            <span className="h-2 w-2 rounded-full bg-sky-500" />
-            <span>
-              Private 2027 Time Capsule • Only {vessel.ownerName.trim() || 'Anshin'} reads what&apos;s inside
-            </span>
-          </div>
+              <h1 className="font-serif text-5xl sm:text-7xl leading-[1.03] tracking-tight text-stone-900 mb-4">
+                {cleanPossessive} <span className="italic font-normal text-stone-700">2027 Vessel</span>
+              </h1>
 
-          <h1 className="font-serif text-5xl sm:text-7xl leading-[1.03] tracking-tight text-stone-900 mb-4">
-            {cleanPossessive} <span className="italic font-normal text-stone-700">2027 Vessel</span>
-          </h1>
+              <p className="max-w-xl mx-auto text-base sm:text-lg text-stone-600 font-light leading-relaxed mb-9">
+                Wrap a private New Year message, polaroid photos, or a voice note and drop it into the water. No sign-up needed—other visitors only see your wrapped gift, never what&apos;s inside.
+              </p>
 
-          <p className="max-w-xl mx-auto text-base sm:text-lg text-stone-600 font-light leading-relaxed mb-9">
-            Drop an unlimited letter, up to 3 polaroid photos, or a real voice note into the water. Other visitors only see your name, not what&apos;s inside—and{' '}
-            <strong>you</strong> decide whether {vessel.ownerName.trim() || 'Anshin'} reads it now or on Jan 1, 2027.
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => setIsComposerOpen(true)}
-              className="rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 px-7 py-3.5 text-sm font-medium shadow-lg shadow-stone-900/15 transition cursor-pointer flex items-center gap-2"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-              </svg>
-              <span>Leave a Wish</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setVesselModalMode('create')}
-              className="rounded-full bg-white/85 hover:bg-white border border-stone-200/90 px-6 py-3.5 text-sm font-medium text-stone-800 shadow-sm transition cursor-pointer"
-            >
-              Create Your Own
-            </button>
-
-            <div className="rounded-full bg-white/75 backdrop-blur-md border border-stone-200/80 px-5 py-3.5 text-sm text-stone-700 font-medium shadow-sm">
-              <span>{vessel.wishes.length}</span>{' '}
-              <span>{vessel.wishes.length === 1 ? 'Wish Inside' : 'Wishes Inside'}</span>
-            </div>
-          </div>
-
-          {/* Subtle Water Tint Switcher in Header Area */}
-          <div className="mt-8 flex items-center justify-center gap-2.5">
-            <span className="text-[11px] uppercase tracking-widest text-stone-500 font-medium">
-              Water:
-            </span>
-            <div className="inline-flex items-center gap-2 bg-white/65 backdrop-blur-md rounded-full px-3 py-1.5 border border-stone-200/70">
-              {WATER_THEMES.map((t) => {
-                const active = vessel.theme === t.key;
-                return (
-                  <button
-                    key={`header-${t.key}`}
-                    type="button"
-                    onClick={() => handleSetTheme(t.key)}
-                    title={t.title}
-                    className={`h-5 w-5 rounded-full ${t.headerBg} transition cursor-pointer ${
-                      active ? 'ring-2 ring-stone-900 ring-offset-1' : 'opacity-70 hover:opacity-100'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* Main Wishes / Capsules Grid */}
-        <main className="w-full max-w-6xl mx-auto px-5 sm:px-8 pt-6 pb-32 flex-1">
-          {vessel.wishes.length > 0 && (
-            <div className="flex items-center justify-center gap-2 mb-8 flex-wrap">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'open', label: isUnlocked ? 'Open Now' : `For ${vessel.ownerName.trim() || 'Anshin'}` },
-                  { id: 'sealed', label: 'Sealed for 2027' },
-                ] as const
-              ).map((pill) => {
-                const active = filter === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    onClick={() => setFilter(pill.id)}
-                    className={`rounded-full px-4 py-1.5 text-xs font-medium transition cursor-pointer ${
-                      active
-                        ? 'bg-stone-900 text-white shadow-sm'
-                        : 'bg-white/75 text-stone-700 hover:bg-white border border-stone-200/80'
-                    }`}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {vessel.wishes.length === 0 ? (
-            <div className="grid grid-cols-1 gap-6">
-              <div className="glass-card rounded-[32px] py-16 px-6 text-center max-w-xl mx-auto w-full">
-                <div className="h-12 w-12 rounded-2xl bg-stone-900/5 text-stone-500 flex items-center justify-center mx-auto mb-4">
-                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"
-                    />
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsComposerOpen(true)}
+                  className="rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 px-7 py-3.5 text-sm font-medium shadow-lg shadow-stone-900/15 transition cursor-pointer flex items-center gap-2"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
                   </svg>
-                </div>
-                <h3 className="font-serif italic text-3xl text-stone-800 mb-2">Still waters.</h3>
-                <p className="text-sm text-stone-500 max-w-sm mx-auto mb-6">
-                  This vessel is fresh and empty. Be the first to drop a private letter, polaroid photo, or voice note into 2027.
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setIsComposerOpen(true)}
-                    className="rounded-full bg-stone-900 text-white px-6 py-2.5 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
-                  >
-                    Drop First Wish
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVesselModalMode('create')}
-                    className="rounded-full bg-white text-stone-800 border border-stone-200 px-5 py-2.5 text-xs font-medium hover:bg-stone-50 transition cursor-pointer"
-                  >
-                    Create Your Own
-                  </button>
+                  <span>Leave a Gift</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setVesselModalMode('create')}
+                  className="rounded-full bg-white/85 hover:bg-white border border-stone-200/90 px-6 py-3.5 text-sm font-medium text-stone-800 shadow-sm transition cursor-pointer"
+                >
+                  Create Your Own
+                </button>
+
+                <div className="rounded-full bg-white/75 backdrop-blur-md border border-stone-200/80 px-5 py-3.5 text-sm text-stone-700 font-medium shadow-sm">
+                  <span>{vessel.giftCount}</span>{' '}
+                  <span>{vessel.giftCount === 1 ? 'Gift Inside' : 'Gifts Inside'}</span>
                 </div>
               </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7">
-              {filteredWishes.length === 0 ? (
-                <div className="col-span-full glass-card rounded-[28px] py-14 text-center text-sm text-stone-500">
-                  No wishes match this filter.
+
+              {/* Subtle Water Tint Switcher */}
+              <div className="mt-8 flex items-center justify-center gap-2.5">
+                <span className="text-[11px] uppercase tracking-widest text-stone-500 font-medium">
+                  Water:
+                </span>
+                <div className="inline-flex items-center gap-2 bg-white/65 backdrop-blur-md rounded-full px-3 py-1.5 border border-stone-200/70">
+                  {WATER_THEMES.map((t) => {
+                    const active = localTheme === t.key;
+                    return (
+                      <button
+                        key={`header-${t.key}`}
+                        type="button"
+                        onClick={() => {
+                          setLocalTheme(t.key);
+                          triggerSplash();
+                        }}
+                        title={t.title}
+                        className={`h-5 w-5 rounded-full ${t.headerBg} transition cursor-pointer ${
+                          active ? 'ring-2 ring-stone-900 ring-offset-1' : 'opacity-70 hover:opacity-100'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+
+            {/* Interactive Digital Gifts Grid */}
+            <main className="w-full max-w-6xl mx-auto px-5 sm:px-8 pt-6 pb-32 flex-1">
+              {vessel.gifts.length > 0 && (
+                <div className="flex items-center justify-center gap-2 mb-8 flex-wrap">
+                  {(
+                    [
+                      { id: 'all', label: 'All Gifts' },
+                      { id: 'open', label: `For ${ownerDisplayName}` },
+                      { id: 'sealed', label: 'Sealed for 2027' },
+                    ] as const
+                  ).map((pill) => {
+                    const active = filter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setFilter(pill.id)}
+                        className={`rounded-full px-4 py-1.5 text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-stone-900 text-white shadow-sm'
+                            : 'bg-white/75 text-stone-700 hover:bg-white border border-stone-200/80'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {vessel.gifts.length === 0 ? (
+                <div className="grid grid-cols-1 gap-6">
+                  <div className="glass-card rounded-[32px] py-16 px-6 text-center max-w-xl mx-auto w-full">
+                    <div className="h-12 w-12 rounded-2xl bg-stone-900/5 text-stone-500 flex items-center justify-center mx-auto mb-4">
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z" />
+                      </svg>
+                    </div>
+                    <h3 className="font-serif italic text-3xl text-stone-800 mb-2">Still waters.</h3>
+                    <p className="text-sm text-stone-500 max-w-sm mx-auto mb-6">
+                      This vessel is fresh and empty. Be the first to wrap a private New Year gift for {ownerDisplayName}.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsComposerOpen(true)}
+                        className="rounded-full bg-stone-900 text-white px-6 py-2.5 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
+                      >
+                        Leave First Gift
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVesselModalMode('create')}
+                        className="rounded-full bg-white text-stone-800 border border-stone-200 px-5 py-2.5 text-xs font-medium hover:bg-stone-50 transition cursor-pointer"
+                      >
+                        Create Your Own
+                      </button>
+                    </div>
+                  </div>
                 </div>
               ) : (
-                filteredWishes.map((w, idx) => (
-                  <WishCard
-                    key={w.id}
-                    wish={w}
-                    index={idx}
-                    ownerName={vessel.ownerName}
-                    countdown={countdown}
-                    isOwnerMode={isUnlocked}
-                    isSentByMe={myWishIds.includes(w.id)}
-                    isPlaying={activeAudioId === w.id}
-                    progressPct={activeAudioId === w.id ? audioProgressPct : 0}
-                    onSelect={setSelectedWish}
-                    onDelete={handleDeleteWish}
-                    onToggleVoice={handleToggleVoice}
-                  />
-                ))
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+                  {filteredGifts.length === 0 ? (
+                    <div className="col-span-full glass-card rounded-[28px] py-14 text-center text-sm text-stone-500">
+                      No gifts match this filter.
+                    </div>
+                  ) : (
+                    filteredGifts.map((gift, idx) => (
+                      <WishCard
+                        key={gift.id}
+                        gift={gift}
+                        index={idx}
+                        ownerName={ownerDisplayName}
+                        countdown={countdown}
+                        onSelect={setSelectedPublicGift}
+                      />
+                    ))
+                  )}
+                </div>
               )}
-            </div>
-          )}
-        </main>
+            </main>
+          </>
+        )}
 
         {/* Minimal Footer inside the Deep Water */}
         <footer className="w-full max-w-6xl mx-auto px-5 sm:px-8 pb-12 pt-6">
@@ -578,7 +774,7 @@ export default function App() {
             <div className="text-center sm:text-left">
               <p className="font-serif italic text-2xl leading-none mb-1.5">2027 New Year Vessel</p>
               <p className="text-xs text-white/75">
-                Tap anywhere for ripples • Scroll to fill • Zero sign-up required
+                Tap anywhere for ripples • Scroll to fill • Zero sign-up for friends
               </p>
             </div>
 
@@ -594,12 +790,15 @@ export default function App() {
               <div className="flex items-center gap-2.5 bg-black/20 rounded-full px-3.5 py-2 border border-white/15">
                 <span className="text-[11px] text-white/80 mr-1">Tint:</span>
                 {WATER_THEMES.map((t) => {
-                  const active = vessel.theme === t.key;
+                  const active = localTheme === t.key;
                   return (
                     <button
                       key={`footer-${t.key}`}
                       type="button"
-                      onClick={() => handleSetTheme(t.key)}
+                      onClick={() => {
+                        setLocalTheme(t.key);
+                        triggerSplash();
+                      }}
                       title={t.title}
                       className={`h-5 w-5 rounded-full ${t.footerBg} transition cursor-pointer ${
                         active ? 'ring-2 ring-white' : 'opacity-70 hover:opacity-100'
@@ -613,21 +812,23 @@ export default function App() {
         </footer>
       </div>
 
-      {/* Floating Leave a Wish Button */}
-      <button
-        type="button"
-        onClick={() => setIsComposerOpen(true)}
-        className="fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 px-5 py-3.5 shadow-2xl shadow-black/30 flex items-center gap-2 text-sm font-medium transition transform hover:scale-105 active:scale-95 cursor-pointer"
-      >
-        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-        </svg>
-        <span>Leave a Wish</span>
-      </button>
+      {/* Floating Leave a Gift Button */}
+      {vessel && (
+        <button
+          type="button"
+          onClick={() => setIsComposerOpen(true)}
+          className="fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 px-5 py-3.5 shadow-2xl shadow-black/30 flex items-center gap-2 text-sm font-medium transition transform hover:scale-105 active:scale-95 cursor-pointer"
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Leave a Gift</span>
+        </button>
+      )}
 
       {/* Toast Notification */}
       <div
-        className={`toast-transition fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none rounded-full bg-stone-900 text-stone-50 px-5 py-2.5 text-xs sm:text-sm font-medium shadow-xl flex items-center gap-2 whitespace-nowrap ${
+        className={`toast-transition fixed top-16 left-1/2 -translate-x-1/2 z-[80] pointer-events-none rounded-full bg-stone-900 text-stone-50 px-5 py-2.5 text-xs sm:text-sm font-medium shadow-xl flex items-center gap-2 whitespace-nowrap ${
           toast.visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4'
         }`}
       >
@@ -645,40 +846,84 @@ export default function App() {
       />
 
       <DeliveryChoiceModal
-        isOpen={pendingWish !== null}
-        ownerName={vessel.ownerName}
-        onClose={() => setPendingWish(null)}
-        onChoose={handleFinalizeWish}
+        isOpen={pendingDraft !== null}
+        ownerName={ownerDisplayName}
+        isSubmitting={isSubmittingGift}
+        errorMessage={submitError}
+        onClose={() => {
+          if (!isSubmittingGift) setPendingDraft(null);
+        }}
+        onChoose={(isSealed) => void handleFinalizeGift(isSealed)}
+      />
+
+      <ConfirmationModal
+        gift={confirmedGift}
+        ownerName={ownerDisplayName}
+        onClose={() => setConfirmedGift(null)}
+        onLeaveAnother={() => {
+          setConfirmedGift(null);
+          setIsComposerOpen(true);
+        }}
+        onCreateOwn={() => {
+          setConfirmedGift(null);
+          setVesselModalMode('create');
+        }}
       />
 
       <DetailModal
-        wish={selectedWish}
-        ownerName={vessel.ownerName}
-        canRead={selectedWish !== null && (isUnlocked || myWishIds.includes(selectedWish.id))}
+        publicGift={selectedPublicGift}
+        ownerGift={selectedOwnerGift}
+        ownerName={ownerDisplayName}
         countdown={countdown}
-        isPlaying={selectedWish !== null && activeAudioId === selectedWish.id}
-        progressPct={
-          selectedWish !== null && activeAudioId === selectedWish.id ? audioProgressPct : 0
+        isPlaying={
+          selectedOwnerGift !== null && activeAudioId === selectedOwnerGift.id
         }
-        onClose={() => setSelectedWish(null)}
+        progressPct={
+          selectedOwnerGift !== null && activeAudioId === selectedOwnerGift.id
+            ? audioProgressPct
+            : 0
+        }
+        onClose={() => {
+          stopAllAudio();
+          setSelectedPublicGift(null);
+          setSelectedOwnerGift(null);
+        }}
         onOpenCreate={() => setVesselModalMode('create')}
         onToggleVoice={handleToggleVoice}
       />
 
       <AccessCodeModal
         isOpen={isAccessModalOpen}
-        ownerName={vessel.ownerName}
+        ownerName={ownerDisplayName}
+        isClaimed={vessel?.isClaimed ?? true}
         onClose={() => setIsAccessModalOpen(false)}
-        onVerify={handleVerifyAccessCode}
+        onLogin={handleLoginOwner}
+        onClaim={handleClaimOwner}
+      />
+
+      <OwnerDashboardModal
+        isOpen={isDashboardOpen}
+        data={ownerData}
+        loading={ownerLoading}
+        countdown={countdown}
+        onClose={() => setIsDashboardOpen(false)}
+        onSignOut={() => void handleSignOut()}
+        onOpenGift={(gift) => void handleOpenOwnerGift(gift)}
+        onDeleteGift={handleDeleteOwnerGift}
+        onChangeTheme={handleChangeOwnerTheme}
+        onExportJson={handleExportJson}
+        onExportCsv={handleExportCsv}
+        onShare={() => {
+          setIsDashboardOpen(false);
+          setVesselModalMode('share');
+        }}
       />
 
       <CreateVesselModal
         mode={vesselModalMode}
-        ownerName={vessel.ownerName}
-        slug={vessel.slug}
-        accessCode={vessel.accessCode}
-        isUnlocked={isUnlocked}
-        currentTheme={vessel.theme}
+        ownerName={ownerDisplayName}
+        slug={slug}
+        currentTheme={localTheme}
         onClose={() => setVesselModalMode(null)}
         onSwitchMode={setVesselModalMode}
         onCreateVessel={handleCreateVessel}
