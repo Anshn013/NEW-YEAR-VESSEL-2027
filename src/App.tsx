@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessCodeModal } from './components/AccessCodeModal';
 import { CreateVesselModal } from './components/CreateVesselModal';
 import { DeliveryChoiceModal } from './components/DeliveryChoiceModal';
 import { DetailModal } from './components/DetailModal';
@@ -7,7 +8,6 @@ import { WishCard } from './components/WishCard';
 import { WishComposerModal } from './components/WishComposerModal';
 import {
   PendingWish,
-  SAMPLE_WISHES,
   VesselState,
   WATER_THEMES,
   WaterTheme,
@@ -17,6 +17,7 @@ import {
   getCountdownString,
 } from './types/vessel';
 import {
+  createBlankVessel,
   loadMyWishIds,
   loadVesselState,
   readUrlParams,
@@ -34,17 +35,18 @@ export default function App() {
     return loadVesselState(slug);
   });
 
-  const [isOwnerMode, setIsOwnerMode] = useState<boolean>(() => {
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
     const { slug, key } = readUrlParams();
     if (!key) return false;
     const loaded = loadVesselState(slug);
-    return key === loaded.secretKey || key === 'secret';
+    return key.toLowerCase() === loaded.accessCode.toLowerCase();
   });
 
   const [myWishIds, setMyWishIds] = useState<string[]>(() => {
     const { slug } = readUrlParams();
     return loadMyWishIds(slug || 'anshin-2027');
   });
+
   const [filter, setFilter] = useState<WishFilter>('all');
   const [depthPct, setDepthPct] = useState(0);
   const [splashCount, setSplashCount] = useState(0);
@@ -56,7 +58,8 @@ export default function App() {
   const [composerResetSignal, setComposerResetSignal] = useState(0);
   const [pendingWish, setPendingWish] = useState<PendingWish | null>(null);
   const [selectedWish, setSelectedWish] = useState<Wish | null>(null);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [vesselModalMode, setVesselModalMode] = useState<'create' | 'share' | null>(null);
+  const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
 
   // Toast state
   const [toast, setToast] = useState<{ msg: string; icon: string; visible: boolean }>({
@@ -70,7 +73,6 @@ export default function App() {
   const [activeAudioId, setActiveAudioId] = useState<string | null>(null);
   const [audioProgressPct, setAudioProgressPct] = useState(0);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
-  const mockTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string, icon = '✨') => {
     setToast({ msg, icon, visible: true });
@@ -86,7 +88,6 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-      if (mockTimerRef.current !== null) window.clearInterval(mockTimerRef.current);
       if (activeAudioRef.current) {
         activeAudioRef.current.pause();
         activeAudioRef.current = null;
@@ -117,10 +118,6 @@ export default function App() {
       activeAudioRef.current.pause();
       activeAudioRef.current = null;
     }
-    if (mockTimerRef.current !== null) {
-      window.clearInterval(mockTimerRef.current);
-      mockTimerRef.current = null;
-    }
     setActiveAudioId(null);
     setAudioProgressPct(0);
   }, []);
@@ -133,27 +130,17 @@ export default function App() {
         return;
       }
       stopAllAudio();
+      if (!wish.audioUrl) return;
       setActiveAudioId(wish.id);
       setAudioProgressPct(0);
 
-      if (wish.audioUrl) {
-        const audio = new Audio(wish.audioUrl);
-        activeAudioRef.current = audio;
-        audio.ontimeupdate = () => {
-          setAudioProgressPct(audio.duration ? (audio.currentTime / audio.duration) * 100 : 0);
-        };
-        audio.onended = () => stopAllAudio();
-        audio.play().catch(() => stopAllAudio());
-      } else {
-        let pct = 0;
-        mockTimerRef.current = window.setInterval(() => {
-          pct += 2.5;
-          setAudioProgressPct(Math.min(100, pct));
-          if (pct >= 100) {
-            stopAllAudio();
-          }
-        }, 120);
-      }
+      const audio = new Audio(wish.audioUrl);
+      activeAudioRef.current = audio;
+      audio.ontimeupdate = () => {
+        setAudioProgressPct(audio.duration ? (audio.currentTime / audio.duration) * 100 : 0);
+      };
+      audio.onended = () => stopAllAudio();
+      audio.play().catch(() => stopAllAudio());
     },
     [activeAudioId, stopAllAudio]
   );
@@ -198,33 +185,26 @@ export default function App() {
     }
   };
 
-  const handleToggleData = () => {
-    stopAllAudio();
-    setVessel((prev) => {
-      const nextUseSample = !prev.useSampleWishes;
-      return {
-        ...prev,
-        useSampleWishes: nextUseSample,
-        wishes: nextUseSample ? [...SAMPLE_WISHES] : [],
-      };
-    });
-    triggerSplash();
-    showToast(
-      !vessel.useSampleWishes ? 'Loaded sample wishes' : 'Switched to empty fresh vessel',
-      '💧'
-    );
+  const handleVerifyAccessCode = (enteredCode: string): boolean => {
+    if (enteredCode.trim().toLowerCase() === vessel.accessCode.trim().toLowerCase()) {
+      setIsUnlocked(true);
+      setIsAccessModalOpen(false);
+      showToast('Access unlocked — you can read all open wishes', '🔓');
+      return true;
+    }
+    return false;
   };
 
-  const handleToggleOwner = () => {
-    setIsOwnerMode((prev) => {
-      const next = !prev;
-      showToast(next ? 'Owner Mode enabled (read & delete)' : 'Owner Mode off — visitor view', '🔑');
-      return next;
-    });
+  const handleLock = () => {
+    stopAllAudio();
+    setIsUnlocked(false);
+    setSelectedWish(null);
+    showToast('Locked — only sender names are visible', '🔒');
   };
 
   const handleDeleteWish = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!isUnlocked) return;
     if (activeAudioId === id) {
       stopAllAudio();
     }
@@ -232,7 +212,7 @@ export default function App() {
       ...prev,
       wishes: prev.wishes.filter((w) => w.id !== id),
     }));
-    showToast('Wish removed by owner', '🗑️');
+    showToast('Wish deleted', '🗑️');
   };
 
   const handleSubmitDraft = (draft: PendingWish) => {
@@ -257,21 +237,33 @@ export default function App() {
     );
   };
 
-  const handleGenerateVessel = (
-    ownerName: string,
-    slug: string,
-    secretKey: string,
-    theme: WaterTheme
-  ) => {
-    setVessel((prev) => ({
-      ...prev,
-      ownerName,
-      slug,
-      secretKey,
-      theme,
-    }));
+  const handleCreateVessel = (info: {
+    ownerName: string;
+    slug: string;
+    accessCode: string;
+    theme: WaterTheme;
+  }) => {
+    stopAllAudio();
+    setSelectedWish(null);
+    setFilter('all');
+
+    const blankVessel = createBlankVessel(info.ownerName, info.slug, info.accessCode, info.theme);
+    saveVesselState(blankVessel);
+    saveMyWishIds(blankVessel.slug, []);
+
+    setVessel(blankVessel);
+    setMyWishIds([]);
+    setIsUnlocked(true);
+
+    if (typeof window !== 'undefined' && window.history && window.history.replaceState) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('v', blankVessel.slug);
+      url.searchParams.delete('key');
+      window.history.replaceState({}, '', url.toString());
+    }
+
     triggerSplash();
-    showToast('Shareable & owner links generated!', '🔗');
+    showToast('Blank vessel created!', '✨');
   };
 
   const filteredWishes = vessel.wishes.filter((w) => {
@@ -294,38 +286,38 @@ export default function App() {
 
       {/* Main Content Layer */}
       <div className="relative z-10 min-h-[145vh] flex flex-col">
-        {/* Top Preview Control Bar */}
+        {/* Top Utility Bar */}
         <div className="sticky top-0 z-30 w-full bg-white/75 backdrop-blur-md border-b border-stone-200/70">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-semibold uppercase tracking-wider text-stone-400 mr-1 hidden sm:inline">
-                Preview:
-              </span>
-              <button
-                type="button"
-                onClick={handleToggleData}
-                className="rounded-full px-3 py-1 font-medium border transition cursor-pointer bg-white text-stone-700 border-stone-300 hover:bg-stone-50"
-              >
-                {vessel.useSampleWishes ? 'Sample Wishes' : 'Empty Fresh Vessel'}
-              </button>
-              <button
-                type="button"
-                onClick={handleToggleOwner}
-                className={`rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 ${
-                  isOwnerMode
-                    ? 'bg-amber-100 text-amber-950 border-amber-300'
-                    : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
-                }`}
-              >
-                <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
-                  />
-                </svg>
-                <span>{isOwnerMode ? 'Owner Mode: On' : 'Owner Mode: Off'}</span>
-              </button>
+            <div className="flex items-center gap-2">
+              {isUnlocked ? (
+                <button
+                  type="button"
+                  onClick={handleLock}
+                  className="rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200/70"
+                >
+                  <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <rect x="3" y="11" width="18" height="11" rx="2" />
+                    <path d="M7 11V7a5 5 0 019.9-1" />
+                  </svg>
+                  <span>Unlocked • Lock</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsAccessModalOpen(true)}
+                  className="rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 bg-white text-stone-700 border-stone-300 hover:bg-stone-50"
+                >
+                  <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
+                    />
+                  </svg>
+                  <span>Have an access code?</span>
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-2 ml-auto">
@@ -369,14 +361,14 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setIsCreateOpen(true)}
+              onClick={() => setVesselModalMode('create')}
               className="rounded-full bg-white/80 hover:bg-white border border-stone-200/90 px-4 py-2 text-xs sm:text-sm font-medium text-stone-800 shadow-sm transition cursor-pointer"
             >
               Create Your Own
             </button>
             <button
               type="button"
-              onClick={() => setIsCreateOpen(true)}
+              onClick={() => setVesselModalMode('share')}
               className="rounded-full bg-stone-900 hover:bg-stone-800 px-4 py-2 text-xs sm:text-sm font-medium text-stone-50 shadow-sm transition cursor-pointer flex items-center gap-1.5"
             >
               <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -387,8 +379,8 @@ export default function App() {
           </div>
         </header>
 
-        {/* Owner Mode Banner */}
-        {isOwnerMode && (
+        {/* Owner Unlocked Banner */}
+        {isUnlocked && (
           <div className="max-w-4xl mx-auto px-5 sm:px-8 mt-4 w-full">
             <div className="rounded-2xl bg-amber-50/90 border border-amber-200/90 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 shadow-sm">
               <div className="flex items-center gap-2">
@@ -406,13 +398,16 @@ export default function App() {
                   />
                 </svg>
                 <span>
-                  <strong>Owner Mode active</strong> (
-                  <code className="font-mono bg-amber-100 px-1.5 py-0.5 rounded">
-                    ?v={vessel.slug}&amp;key=secret
-                  </code>
-                  ). Only you can read open wishes and delete unwanted ones. Sealed wishes stay locked until Jan 1, 2027.
+                  <strong>Access unlocked.</strong> You can read open wishes and delete unwanted ones. Sealed wishes stay locked until Jan 1, 2027.
                 </span>
               </div>
+              <button
+                type="button"
+                onClick={() => setVesselModalMode('share')}
+                className="font-semibold underline underline-offset-2 text-amber-900 hover:text-amber-950 cursor-pointer"
+              >
+                View Link &amp; Code
+              </button>
             </div>
           </div>
         )}
@@ -449,7 +444,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setIsCreateOpen(true)}
+              onClick={() => setVesselModalMode('create')}
               className="rounded-full bg-white/85 hover:bg-white border border-stone-200/90 px-6 py-3.5 text-sm font-medium text-stone-800 shadow-sm transition cursor-pointer"
             >
               Create Your Own
@@ -492,7 +487,7 @@ export default function App() {
               {(
                 [
                   { id: 'all', label: 'All' },
-                  { id: 'open', label: isOwnerMode ? 'Open Now' : `For ${vessel.ownerName.trim() || 'Anshin'}` },
+                  { id: 'open', label: isUnlocked ? 'Open Now' : `For ${vessel.ownerName.trim() || 'Anshin'}` },
                   { id: 'sealed', label: 'Sealed for 2027' },
                 ] as const
               ).map((pill) => {
@@ -529,15 +524,24 @@ export default function App() {
                 </div>
                 <h3 className="font-serif italic text-3xl text-stone-800 mb-2">Still waters.</h3>
                 <p className="text-sm text-stone-500 max-w-sm mx-auto mb-6">
-                  This vessel is fresh and empty. Be the first to drop a letter, polaroid photo, or voice note into 2027.
+                  This vessel is fresh and empty. Be the first to drop a private letter, polaroid photo, or voice note into 2027.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setIsComposerOpen(true)}
-                  className="rounded-full bg-stone-900 text-white px-6 py-2.5 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
-                >
-                  Drop First Wish
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsComposerOpen(true)}
+                    className="rounded-full bg-stone-900 text-white px-6 py-2.5 text-xs font-medium hover:bg-stone-800 transition cursor-pointer"
+                  >
+                    Drop First Wish
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVesselModalMode('create')}
+                    className="rounded-full bg-white text-stone-800 border border-stone-200 px-5 py-2.5 text-xs font-medium hover:bg-stone-50 transition cursor-pointer"
+                  >
+                    Create Your Own
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -554,7 +558,7 @@ export default function App() {
                     index={idx}
                     ownerName={vessel.ownerName}
                     countdown={countdown}
-                    isOwnerMode={isOwnerMode}
+                    isOwnerMode={isUnlocked}
                     isSentByMe={myWishIds.includes(w.id)}
                     isPlaying={activeAudioId === w.id}
                     progressPct={activeAudioId === w.id ? audioProgressPct : 0}
@@ -581,7 +585,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => setIsCreateOpen(true)}
+                onClick={() => setVesselModalMode('create')}
                 className="rounded-full bg-white/15 hover:bg-white/25 border border-white/25 px-4 py-2 text-xs font-medium text-white transition cursor-pointer"
               >
                 Create Your Own
@@ -650,27 +654,34 @@ export default function App() {
       <DetailModal
         wish={selectedWish}
         ownerName={vessel.ownerName}
-        canRead={
-          selectedWish !== null && (isOwnerMode || myWishIds.includes(selectedWish.id))
-        }
+        canRead={selectedWish !== null && (isUnlocked || myWishIds.includes(selectedWish.id))}
         countdown={countdown}
         isPlaying={selectedWish !== null && activeAudioId === selectedWish.id}
         progressPct={
           selectedWish !== null && activeAudioId === selectedWish.id ? audioProgressPct : 0
         }
         onClose={() => setSelectedWish(null)}
-        onOpenCreate={() => setIsCreateOpen(true)}
+        onOpenCreate={() => setVesselModalMode('create')}
         onToggleVoice={handleToggleVoice}
       />
 
+      <AccessCodeModal
+        isOpen={isAccessModalOpen}
+        ownerName={vessel.ownerName}
+        onClose={() => setIsAccessModalOpen(false)}
+        onVerify={handleVerifyAccessCode}
+      />
+
       <CreateVesselModal
-        isOpen={isCreateOpen}
+        mode={vesselModalMode}
         ownerName={vessel.ownerName}
         slug={vessel.slug}
-        secretKey={vessel.secretKey}
+        accessCode={vessel.accessCode}
+        isUnlocked={isUnlocked}
         currentTheme={vessel.theme}
-        onClose={() => setIsCreateOpen(false)}
-        onGenerateVessel={handleGenerateVessel}
+        onClose={() => setVesselModalMode(null)}
+        onSwitchMode={setVesselModalMode}
+        onCreateVessel={handleCreateVessel}
         onNotify={showToast}
       />
     </>

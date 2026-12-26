@@ -32,9 +32,8 @@ export type PendingWish = Omit<Wish, 'isSealed'>;
 export interface VesselState {
   ownerName: string;
   slug: string;
-  secretKey: string;
+  accessCode: string;
   theme: WaterTheme;
-  useSampleWishes: boolean;
   wishes: Wish[];
 }
 
@@ -82,76 +81,6 @@ export const WATER_THEMES: Array<{
   },
 ];
 
-export const SAMPLE_WISHES: Wish[] = [
-  {
-    id: 'sw1',
-    name: 'Elena',
-    date: 'Dec 26, 2026',
-    mood: 'sand',
-    isSealed: false,
-    message:
-      'May 2027 bring you slow mornings, unexpected laughter, and the courage to chase every quiet dream you kept in your notes app this year. Whenever things get noisy, come back and read how much everyone is rooting for you.',
-    images: [
-      {
-        dataUrl:
-          'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80',
-        caption: 'Calm waters ahead',
-      },
-    ],
-    audioUrl: null,
-    hasMockVoice: false,
-    voiceDuration: '0:00',
-  },
-  {
-    id: 'sw2',
-    name: 'Rohan',
-    date: 'Dec 26, 2026',
-    mood: 'slate',
-    isSealed: true,
-    message: 'Sealed until New Year midnight!',
-    images: [],
-    audioUrl: null,
-    hasMockVoice: true,
-    voiceDuration: '0:18',
-  },
-  {
-    id: 'sw3',
-    name: 'Meera & Dev',
-    date: 'Dec 25, 2026',
-    mood: 'burgundy',
-    isSealed: false,
-    message:
-      'Here is to more late-night chai, terrible karaoke, and spontaneous road trips in the new year. Happy 2027!',
-    images: [
-      {
-        dataUrl:
-          'https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=900&q=80',
-        caption: 'To 2027 nights',
-      },
-      {
-        dataUrl:
-          'https://images.unsplash.com/photo-1467810563316-b5476525c0f9?auto=format&fit=crop&w=900&q=80',
-        caption: 'Midnight spark',
-      },
-    ],
-    audioUrl: null,
-    hasMockVoice: false,
-    voiceDuration: '0:00',
-  },
-  {
-    id: 'sw4',
-    name: 'Anonymous',
-    date: 'Dec 24, 2026',
-    mood: 'teal',
-    isSealed: true,
-    message: 'Sealed until New Year midnight!',
-    images: [],
-    audioUrl: null,
-    hasMockVoice: false,
-    voiceDuration: '0:00',
-  },
-];
-
 export const UNLOCK_TIMESTAMP = new Date('2027-01-01T00:00:00').getTime();
 
 export function getCountdownString(now = Date.now()): string {
@@ -176,8 +105,8 @@ export function slugifyOwner(name: string): string {
   return `${base}-2027`;
 }
 
-export function generateSecretKey(): string {
-  return Math.random().toString(36).slice(2, 8);
+export function generateAccessCode(): string {
+  return Math.random().toString(36).slice(2, 8).toUpperCase();
 }
 
 export function formatHostForDisplay(): string {

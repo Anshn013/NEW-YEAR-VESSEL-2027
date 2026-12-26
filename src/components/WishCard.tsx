@@ -199,9 +199,7 @@ export const WishCard: React.FC<WishCardProps> = ({
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11px] font-medium text-stone-700">
-                {wish.audioUrl ? 'Voice Note' : 'Sample Voice Note'}
-              </span>
+              <span className="text-[11px] font-medium text-stone-700">Voice Note</span>
               <span className="text-[10px] font-mono text-stone-500">{wish.voiceDuration || '0:12'}</span>
             </div>
             <div className="h-1.5 w-full rounded-full bg-stone-900/10 overflow-hidden">

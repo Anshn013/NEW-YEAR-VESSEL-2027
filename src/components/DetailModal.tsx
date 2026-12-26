@@ -183,9 +183,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs font-medium text-stone-700">
-                      {wish.audioUrl ? 'Voice Note' : 'Sample Voice Note'}
-                    </span>
+                    <span className="text-xs font-medium text-stone-700">Voice Note</span>
                     <span className="text-[11px] font-mono text-stone-500">
                       {wish.voiceDuration || '0:12'}
                     </span>
