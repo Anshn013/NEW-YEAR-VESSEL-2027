@@ -70,7 +70,7 @@ export const DeliveryChoiceModal: React.FC<DeliveryChoiceModalProps> = ({
             <div>
               <p className="text-sm font-semibold text-stone-900">Let them read it now</p>
               <p className="text-xs text-stone-500 mt-0.5 leading-snug">
-                Appears immediately inside the vessel for everyone to see.
+                Only {ownerName.trim() || 'Anshin'} can read what&apos;s inside. Other visitors only see your name.
               </p>
             </div>
           </button>

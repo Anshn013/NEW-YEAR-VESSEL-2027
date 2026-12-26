@@ -4,8 +4,10 @@ import { MOOD_COLORS, Wish } from '../types/vessel';
 interface WishCardProps {
   wish: Wish;
   index: number;
+  ownerName: string;
   countdown: string;
   isOwnerMode: boolean;
+  isSentByMe: boolean;
   isPlaying: boolean;
   progressPct: number;
   onSelect: (wish: Wish) => void;
@@ -16,8 +18,10 @@ interface WishCardProps {
 export const WishCard: React.FC<WishCardProps> = ({
   wish,
   index,
+  ownerName,
   countdown,
   isOwnerMode,
+  isSentByMe,
   isPlaying,
   progressPct,
   onSelect,
@@ -25,11 +29,11 @@ export const WishCard: React.FC<WishCardProps> = ({
   onToggleVoice,
 }) => {
   const moodHex = (MOOD_COLORS[wish.mood] || MOOD_COLORS.slate).hex;
+  const bobClass =
+    index % 3 === 0 ? 'capsule-bob-a' : index % 3 === 1 ? 'capsule-bob-b' : 'capsule-bob-c';
 
+  // 1. Sealed until Jan 1, 2027 — locked for everyone (including the owner)
   if (wish.isSealed) {
-    const bobClass =
-      index % 3 === 0 ? 'capsule-bob-a' : index % 3 === 1 ? 'capsule-bob-b' : 'capsule-bob-c';
-
     return (
       <button
         type="button"
@@ -63,7 +67,12 @@ export const WishCard: React.FC<WishCardProps> = ({
           </svg>
         </div>
         <div>
-          <p className="text-sm font-semibold text-stone-900">{wish.name || 'Anonymous'}</p>
+          <p className="text-sm font-semibold text-stone-900">
+            {wish.name || 'Anonymous'}
+            {isSentByMe && (
+              <span className="ml-1.5 text-[10px] font-medium text-stone-500">(You)</span>
+            )}
+          </p>
           <div className="inline-flex items-center gap-1.5 mt-1.5 rounded-full bg-amber-100/80 border border-amber-200/80 px-2.5 py-0.5">
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: moodHex }} />
             <span className="text-[10px] font-medium text-amber-950">Sealed until Jan 1, 2027</span>
@@ -74,6 +83,42 @@ export const WishCard: React.FC<WishCardProps> = ({
     );
   }
 
+  // 2. Private to owner — visitors only see WHO sent the wish, never what's inside
+  const canReadContent = isOwnerMode || isSentByMe;
+  if (!canReadContent) {
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect(wish)}
+        className={`sealed-capsule ${bobClass} rounded-[28px] p-7 text-center flex flex-col items-center justify-center gap-3 cursor-pointer relative min-h-[210px]`}
+      >
+        <div
+          className="h-12 w-12 rounded-full flex items-center justify-center shadow-inner border border-white/60"
+          style={{ backgroundColor: `${moodHex}22`, color: moodHex }}
+        >
+          <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+            />
+          </svg>
+        </div>
+        <div>
+          <p className="text-sm font-semibold text-stone-900">{wish.name || 'Anonymous'}</p>
+          <div className="inline-flex items-center gap-1.5 mt-1.5 rounded-full bg-white/80 border border-stone-200/80 px-2.5 py-0.5">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: moodHex }} />
+            <span className="text-[10px] font-medium text-stone-700">
+              Private for {ownerName.trim() || 'Anshin'}
+            </span>
+          </div>
+          <p className="text-[11px] text-stone-500 mt-2.5">{wish.date || '2027'}</p>
+        </div>
+      </button>
+    );
+  }
+
+  // 3. Full card — visible to the Owner (or the sender who just submitted it in this browser)
   const hasVoice = Boolean(wish.audioUrl || wish.hasMockVoice);
 
   return (
@@ -88,6 +133,11 @@ export const WishCard: React.FC<WishCardProps> = ({
             <span className="text-xs font-semibold tracking-wide text-stone-800">
               {wish.name || 'Anonymous'}
             </span>
+            {isSentByMe && !isOwnerMode && (
+              <span className="rounded-full bg-stone-900/5 border border-stone-900/10 px-2 py-0.5 text-[10px] font-medium text-stone-600">
+                Your wish
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-stone-500">{wish.date || '2027'}</span>

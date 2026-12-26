@@ -54,3 +54,26 @@ export function saveVesselState(state: VesselState): boolean {
     return false;
   }
 }
+
+const MY_WISHES_PREFIX = 'vessel2027_my_wishes_v1_';
+
+export function loadMyWishIds(slug: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${MY_WISHES_PREFIX}${slug}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveMyWishIds(slug: string, ids: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${MY_WISHES_PREFIX}${slug}`, JSON.stringify(ids));
+  } catch {
+    // Ignore quota errors
+  }
+}

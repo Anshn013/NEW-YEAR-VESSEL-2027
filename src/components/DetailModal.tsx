@@ -3,25 +3,32 @@ import { MOOD_COLORS, Wish } from '../types/vessel';
 
 interface DetailModalProps {
   wish: Wish | null;
+  ownerName: string;
+  canRead: boolean;
   countdown: string;
   isPlaying: boolean;
   progressPct: number;
   onClose: () => void;
+  onOpenCreate: () => void;
   onToggleVoice: (wish: Wish, e: React.MouseEvent) => void;
 }
 
 export const DetailModal: React.FC<DetailModalProps> = ({
   wish,
+  ownerName,
+  canRead,
   countdown,
   isPlaying,
   progressPct,
   onClose,
+  onOpenCreate,
   onToggleVoice,
 }) => {
   if (!wish) return null;
 
   const moodHex = (MOOD_COLORS[wish.mood] || MOOD_COLORS.slate).hex;
   const hasVoice = Boolean(wish.audioUrl || wish.hasMockVoice);
+  const displayOwner = ownerName.trim() || 'Anshin';
 
   return (
     <div
@@ -71,8 +78,45 @@ export const DetailModal: React.FC<DetailModalProps> = ({
               </span>
             </div>
             <p className="text-xs text-stone-500 max-w-sm mx-auto leading-relaxed">
-              The sender chose to keep this letter, photo, or voice note sealed until the new year. Even in Owner Mode, sealed wishes stay locked until Jan 1, 2027.
+              The sender chose to keep this wish sealed until the new year. Even {displayOwner} cannot open it before Jan 1, 2027.
             </p>
+          </div>
+        ) : !canRead ? (
+          <div className="py-6 text-center">
+            <div
+              className="h-16 w-16 rounded-full flex items-center justify-center mx-auto mb-5 shadow-inner border border-white/80"
+              style={{ backgroundColor: `${moodHex}22`, color: moodHex }}
+            >
+              <svg className="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+                />
+              </svg>
+            </div>
+            <span className="text-[11px] uppercase tracking-[0.2em] text-stone-500 font-semibold">
+              Private Wish
+            </span>
+            <h2 className="font-serif text-3xl text-stone-900 mt-1.5 mb-2">
+              From {wish.name || 'Anonymous'}
+            </h2>
+            <p className="text-xs text-stone-500 mb-6">
+              Dropped on {wish.date || '2026'}
+            </p>
+            <p className="text-sm text-stone-600 max-w-sm mx-auto leading-relaxed mb-7">
+              Wishes in this vessel are private—only <strong>{displayOwner}</strong> can read what&apos;s inside.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenCreate();
+              }}
+              className="rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 px-6 py-2.5 text-xs font-medium shadow-sm transition cursor-pointer"
+            >
+              Create Your Own Vessel
+            </button>
           </div>
         ) : (
           <div className="space-y-5">

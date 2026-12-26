@@ -16,7 +16,13 @@ import {
   formatPossessive,
   getCountdownString,
 } from './types/vessel';
-import { loadVesselState, readUrlParams, saveVesselState } from './utils/storage';
+import {
+  loadMyWishIds,
+  loadVesselState,
+  readUrlParams,
+  saveMyWishIds,
+  saveVesselState,
+} from './utils/storage';
 
 interface DeviceOrientationEventWithPermission extends EventTarget {
   requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -35,6 +41,10 @@ export default function App() {
     return key === loaded.secretKey || key === 'secret';
   });
 
+  const [myWishIds, setMyWishIds] = useState<string[]>(() => {
+    const { slug } = readUrlParams();
+    return loadMyWishIds(slug || 'anshin-2027');
+  });
   const [filter, setFilter] = useState<WishFilter>('all');
   const [depthPct, setDepthPct] = useState(0);
   const [splashCount, setSplashCount] = useState(0);
@@ -89,6 +99,10 @@ export default function App() {
     document.body.dataset.theme = vessel.theme;
     saveVesselState(vessel);
   }, [vessel]);
+
+  useEffect(() => {
+    saveMyWishIds(vessel.slug, myWishIds);
+  }, [vessel.slug, myWishIds]);
 
   // Live countdown ticker for sealed capsules
   useEffect(() => {
@@ -204,7 +218,7 @@ export default function App() {
   const handleToggleOwner = () => {
     setIsOwnerMode((prev) => {
       const next = !prev;
-      showToast(next ? 'Owner Mode enabled (delete only)' : 'Owner Mode off', '🔑');
+      showToast(next ? 'Owner Mode enabled (read & delete)' : 'Owner Mode off — visitor view', '🔑');
       return next;
     });
   };
@@ -232,11 +246,15 @@ export default function App() {
       ...prev,
       wishes: [finalized, ...prev.wishes],
     }));
+    setMyWishIds((prev) => [finalized.id, ...prev]);
     setPendingWish(null);
     setIsComposerOpen(false);
     setComposerResetSignal((n) => n + 1);
     triggerSplash();
-    showToast(isSealed ? 'Sealed until Jan 1, 2027!' : 'Wish posted & open now!', isSealed ? '🔒' : '🌊');
+    showToast(
+      isSealed ? 'Sealed until Jan 1, 2027!' : `Sent privately to ${vessel.ownerName.trim() || 'Anshin'}!`,
+      isSealed ? '🔒' : '🌊'
+    );
   };
 
   const handleGenerateVessel = (
@@ -392,7 +410,7 @@ export default function App() {
                   <code className="font-mono bg-amber-100 px-1.5 py-0.5 rounded">
                     ?v={vessel.slug}&amp;key=secret
                   </code>
-                  ). You can delete unwanted wishes. Sealed wishes stay locked until Jan 1, 2027.
+                  ). Only you can read open wishes and delete unwanted ones. Sealed wishes stay locked until Jan 1, 2027.
                 </span>
               </div>
             </div>
@@ -403,7 +421,9 @@ export default function App() {
         <section className="w-full max-w-4xl mx-auto px-5 sm:px-8 pt-10 sm:pt-14 pb-8 text-center">
           <div className="inline-flex items-center gap-2 rounded-full bg-white/80 backdrop-blur-md border border-stone-200/80 px-4 py-1.5 text-xs font-medium text-stone-700 shadow-sm mb-6">
             <span className="h-2 w-2 rounded-full bg-sky-500" />
-            <span>2027 New Year Time Capsule • Senders choose when wishes open</span>
+            <span>
+              Private 2027 Time Capsule • Only {vessel.ownerName.trim() || 'Anshin'} reads what&apos;s inside
+            </span>
           </div>
 
           <h1 className="font-serif text-5xl sm:text-7xl leading-[1.03] tracking-tight text-stone-900 mb-4">
@@ -411,8 +431,8 @@ export default function App() {
           </h1>
 
           <p className="max-w-xl mx-auto text-base sm:text-lg text-stone-600 font-light leading-relaxed mb-9">
-            Drop an unlimited letter, up to 3 polaroid photos, or a real voice note into the water. No sign-up needed—and{' '}
-            <strong>you</strong> decide whether to share it now or seal it until midnight on Jan 1, 2027.
+            Drop an unlimited letter, up to 3 polaroid photos, or a real voice note into the water. Other visitors only see your name, not what&apos;s inside—and{' '}
+            <strong>you</strong> decide whether {vessel.ownerName.trim() || 'Anshin'} reads it now or on Jan 1, 2027.
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3">
@@ -425,6 +445,14 @@ export default function App() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
               </svg>
               <span>Leave a Wish</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsCreateOpen(true)}
+              className="rounded-full bg-white/85 hover:bg-white border border-stone-200/90 px-6 py-3.5 text-sm font-medium text-stone-800 shadow-sm transition cursor-pointer"
+            >
+              Create Your Own
             </button>
 
             <div className="rounded-full bg-white/75 backdrop-blur-md border border-stone-200/80 px-5 py-3.5 text-sm text-stone-700 font-medium shadow-sm">
@@ -464,7 +492,7 @@ export default function App() {
               {(
                 [
                   { id: 'all', label: 'All' },
-                  { id: 'open', label: 'Open Now' },
+                  { id: 'open', label: isOwnerMode ? 'Open Now' : `For ${vessel.ownerName.trim() || 'Anshin'}` },
                   { id: 'sealed', label: 'Sealed for 2027' },
                 ] as const
               ).map((pill) => {
@@ -524,8 +552,10 @@ export default function App() {
                     key={w.id}
                     wish={w}
                     index={idx}
+                    ownerName={vessel.ownerName}
                     countdown={countdown}
                     isOwnerMode={isOwnerMode}
+                    isSentByMe={myWishIds.includes(w.id)}
                     isPlaying={activeAudioId === w.id}
                     progressPct={activeAudioId === w.id ? audioProgressPct : 0}
                     onSelect={setSelectedWish}
@@ -548,22 +578,32 @@ export default function App() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2.5 bg-black/20 rounded-full px-3.5 py-2 border border-white/15">
-              <span className="text-[11px] text-white/80 mr-1">Tint:</span>
-              {WATER_THEMES.map((t) => {
-                const active = vessel.theme === t.key;
-                return (
-                  <button
-                    key={`footer-${t.key}`}
-                    type="button"
-                    onClick={() => handleSetTheme(t.key)}
-                    title={t.title}
-                    className={`h-5 w-5 rounded-full ${t.footerBg} transition cursor-pointer ${
-                      active ? 'ring-2 ring-white' : 'opacity-70 hover:opacity-100'
-                    }`}
-                  />
-                );
-              })}
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(true)}
+                className="rounded-full bg-white/15 hover:bg-white/25 border border-white/25 px-4 py-2 text-xs font-medium text-white transition cursor-pointer"
+              >
+                Create Your Own
+              </button>
+
+              <div className="flex items-center gap-2.5 bg-black/20 rounded-full px-3.5 py-2 border border-white/15">
+                <span className="text-[11px] text-white/80 mr-1">Tint:</span>
+                {WATER_THEMES.map((t) => {
+                  const active = vessel.theme === t.key;
+                  return (
+                    <button
+                      key={`footer-${t.key}`}
+                      type="button"
+                      onClick={() => handleSetTheme(t.key)}
+                      title={t.title}
+                      className={`h-5 w-5 rounded-full ${t.footerBg} transition cursor-pointer ${
+                        active ? 'ring-2 ring-white' : 'opacity-70 hover:opacity-100'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
             </div>
           </div>
         </footer>
@@ -609,12 +649,17 @@ export default function App() {
 
       <DetailModal
         wish={selectedWish}
+        ownerName={vessel.ownerName}
+        canRead={
+          selectedWish !== null && (isOwnerMode || myWishIds.includes(selectedWish.id))
+        }
         countdown={countdown}
         isPlaying={selectedWish !== null && activeAudioId === selectedWish.id}
         progressPct={
           selectedWish !== null && activeAudioId === selectedWish.id ? audioProgressPct : 0
         }
         onClose={() => setSelectedWish(null)}
+        onOpenCreate={() => setIsCreateOpen(true)}
         onToggleVoice={handleToggleVoice}
       />
 
