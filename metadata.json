@@ -1,0 +1,6 @@
+{
+  "name": "2027 New Year Vessel",
+  "description": "Interactive 2027 New Year time capsule where friends drop unlimited letters, polaroid photos, or voice notes—and choose whether to open them now or seal them until Jan 1, 2027.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

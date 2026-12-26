@@ -1,0 +1,1619 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>2027 New Year Vessel — Interactive Time Capsule</title>
+  <!-- Open Graph metadata preview -->
+  <meta property="og:title" content="Drop a wish in Anshin's 2027 Vessel" />
+  <meta property="og:description" content="Write an unlimited letter, attach photos, or record a voice note for the new year. No sign-up required." />
+  <meta property="og:type" content="website" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            serif: ['Georgia', '"Times New Roman"', 'Times', 'serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --bg-sand: #F6F2EB;
+      --ink: #22201E;
+      --muted: #6B655E;
+      /* Default: Slate Blue */
+      --water-top: rgba(112, 148, 178, 0.36);
+      --water-mid: rgba(52, 86, 114, 0.68);
+      --water-deep: rgba(20, 38, 56, 0.94);
+      --caustic: rgba(226, 240, 252, 0.28);
+      --accent: #385E7D;
+    }
+
+    body[data-theme="teal"] {
+      --water-top: rgba(82, 152, 148, 0.36);
+      --water-mid: rgba(29, 96, 98, 0.68);
+      --water-deep: rgba(13, 45, 48, 0.94);
+      --caustic: rgba(212, 247, 244, 0.28);
+      --accent: #1F6E70;
+    }
+
+    body[data-theme="champagne"] {
+      --water-top: rgba(204, 176, 134, 0.38);
+      --water-mid: rgba(145, 114, 74, 0.66);
+      --water-deep: rgba(62, 46, 29, 0.94);
+      --caustic: rgba(255, 244, 218, 0.30);
+      --accent: #8C6A3E;
+    }
+
+    body[data-theme="burgundy"] {
+      --water-top: rgba(168, 92, 108, 0.34);
+      --water-mid: rgba(116, 42, 60, 0.68);
+      --water-deep: rgba(54, 17, 27, 0.94);
+      --caustic: rgba(252, 224, 230, 0.24);
+      --accent: #7A2B3D;
+    }
+
+    html, body {
+      background-color: var(--bg-sand);
+      color: var(--ink);
+      overflow-x: hidden;
+      min-height: 145vh;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Full-viewport dynamic water physics canvas */
+    #waterCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .content-layer {
+      position: relative;
+      z-index: 10;
+    }
+
+    /* Frosted glass card */
+    .glass-card {
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      border: 1px solid rgba(255, 255, 255, 0.78);
+      box-shadow: 0 18px 42px -20px rgba(20, 20, 20, 0.22);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                  background 0.3s ease;
+    }
+
+    .glass-card:hover {
+      transform: translateY(-3px);
+      background: rgba(255, 255, 255, 0.84);
+      box-shadow: 0 26px 52px -22px rgba(20, 20, 20, 0.3);
+    }
+
+    /* Sealed capsule bobbing gently underwater */
+    @keyframes bobGentle {
+      0%, 100% { transform: translateY(0px) rotate(-0.5deg); }
+      50% { transform: translateY(-8px) rotate(0.5deg); }
+    }
+
+    .capsule-bob-a { animation: bobGentle 6.2s ease-in-out infinite; }
+    .capsule-bob-b { animation: bobGentle 7.4s ease-in-out infinite 1.1s; }
+    .capsule-bob-c { animation: bobGentle 5.8s ease-in-out infinite 0.6s; }
+
+    .sealed-capsule {
+      background: rgba(255, 255, 255, 0.56);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.7);
+      box-shadow: 0 14px 30px -16px rgba(15, 23, 42, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      transition: transform 0.25s ease, background 0.25s ease;
+    }
+
+    .sealed-capsule:hover {
+      background: rgba(255, 255, 255, 0.76);
+      transform: scale(1.03);
+    }
+
+    /* Polaroid frame */
+    .polaroid {
+      background: #FFFEFA;
+      padding: 8px 8px 18px 8px;
+      border-radius: 14px;
+      box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.18);
+      border: 1px solid rgba(0, 0, 0, 0.05);
+    }
+
+    .footer-glass {
+      background: rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+    }
+
+    .modal-backdrop {
+      background: rgba(20, 18, 16, 0.48);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    /* Subtle waveform bar animation */
+    @keyframes pulseBar {
+      0%, 100% { transform: scaleY(0.35); }
+      50% { transform: scaleY(1); }
+    }
+    .wave-bar { transform-origin: center; }
+    .playing .wave-bar { animation: pulseBar 0.75s ease-in-out infinite; }
+
+    /* Toast transition */
+    #toast {
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+    }
+
+    /* Hide scrollbar cleanly inside modals */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body data-theme="slate" class="antialiased selection:bg-stone-800 selection:text-white">
+  <!-- Full-screen Dynamic Water Physics Canvas -->
+  <canvas id="waterCanvas" aria-hidden="true"></canvas>
+
+  <!-- Main Content Layer -->
+  <div class="content-layer min-h-[145vh] flex flex-col">
+
+    <!-- Top Preview Control Bar -->
+    <div class="sticky top-0 z-30 w-full bg-white/75 backdrop-blur-md border-b border-stone-200/70">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="font-semibold uppercase tracking-wider text-stone-400 mr-1 hidden sm:inline">Preview:</span>
+          <!-- Sample vs Empty Toggle -->
+          <button id="toggleDataBtn" class="rounded-full px-3 py-1 font-medium border transition cursor-pointer bg-white text-stone-700 border-stone-300 hover:bg-stone-50">
+            Sample Wishes
+          </button>
+          <!-- Owner Mode Toggle (strictly for deleting spam) -->
+          <button id="toggleOwnerBtn" class="rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 bg-white text-stone-700 border-stone-300 hover:bg-stone-50">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+            <span id="ownerToggleLabel">Owner Mode: Off</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 ml-auto">
+          <!-- Device Tilt Button (especially for iOS permission) -->
+          <button id="tiltBtn" class="rounded-full px-2.5 py-1 font-medium border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 transition cursor-pointer flex items-center gap-1" title="Enable gyroscope waterline tilt on mobile">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+            <span id="tiltLabel">Tilt</span>
+          </button>
+          <!-- Water Fill Depth Readout -->
+          <span id="depthReadout" class="rounded-full bg-stone-100 border border-stone-200 px-2.5 py-1 font-mono text-[10px] sm:text-[11px] text-stone-600">
+            0% full
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- App Header -->
+    <header class="w-full max-w-6xl mx-auto px-5 sm:px-8 pt-6 pb-2 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="h-9 w-9 rounded-2xl bg-stone-900 text-stone-50 flex items-center justify-center shadow-sm">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/>
+          </svg>
+        </div>
+        <div class="leading-tight">
+          <span class="text-sm font-semibold tracking-tight text-stone-900">Vessel</span>
+          <span class="block text-[11px] text-stone-500">2027 Capsule</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="openCreateModalBtn" class="rounded-full bg-white/80 hover:bg-white border border-stone-200/90 px-4 py-2 text-xs sm:text-sm font-medium text-stone-800 shadow-sm transition cursor-pointer">
+          Create Your Own
+        </button>
+        <button id="headerShareBtn" class="rounded-full bg-stone-900 hover:bg-stone-800 px-4 py-2 text-xs sm:text-sm font-medium text-stone-50 shadow-sm transition cursor-pointer flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8M16 6l-4-4-4 4M12 2v13"/></svg>
+          <span>Share</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Owner Mode Banner (only shown when Owner Mode is active) -->
+    <div id="ownerBanner" class="hidden max-w-4xl mx-auto px-5 sm:px-8 mt-4 w-full">
+      <div class="rounded-2xl bg-amber-50/90 border border-amber-200/90 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 shadow-sm">
+        <div class="flex items-center gap-2">
+          <svg class="w-4 h-4 text-amber-700 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+          <span><strong>Owner Mode active</strong> (<code class="font-mono bg-amber-100 px-1.5 py-0.5 rounded">?v=<span id="ownerSlugHint">anshin-2027</span>&amp;key=secret</code>). You can delete unwanted wishes. Sealed wishes stay locked until Jan 1, 2027.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hero Section -->
+    <section class="w-full max-w-4xl mx-auto px-5 sm:px-8 pt-10 sm:pt-14 pb-8 text-center">
+      <!-- Vessel Pill -->
+      <div id="statusBadgeWrap" class="inline-flex items-center gap-2 rounded-full bg-white/80 backdrop-blur-md border border-stone-200/80 px-4 py-1.5 text-xs font-medium text-stone-700 shadow-sm mb-6">
+        <span id="statusDot" class="h-2 w-2 rounded-full bg-sky-500"></span>
+        <span id="statusText">2027 New Year Time Capsule • Senders choose when wishes open</span>
+      </div>
+
+      <h1 id="vesselTitle" class="font-serif text-5xl sm:text-7xl leading-[1.03] tracking-tight text-stone-900 mb-4">
+        Anshin's <span class="italic font-normal text-stone-700">2027 Vessel</span>
+      </h1>
+
+      <p class="max-w-xl mx-auto text-base sm:text-lg text-stone-600 font-light leading-relaxed mb-9">
+        Drop an unlimited letter, up to 3 polaroid photos, or a real voice note into the water. No sign-up needed—and <strong>you</strong> decide whether to share it now or seal it until midnight on Jan 1, 2027.
+      </p>
+
+      <div class="flex flex-wrap items-center justify-center gap-3">
+        <button id="heroWishBtn" class="rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 px-7 py-3.5 text-sm font-medium shadow-lg shadow-stone-900/15 transition cursor-pointer flex items-center gap-2">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          <span>Leave a Wish</span>
+        </button>
+
+        <div class="rounded-full bg-white/75 backdrop-blur-md border border-stone-200/80 px-5 py-3.5 text-sm text-stone-700 font-medium shadow-sm">
+          <span id="wishCount">0</span> <span id="wishCountLabel">Wishes Inside</span>
+        </div>
+      </div>
+
+      <!-- Subtle Water Tint Switcher in Header Area -->
+      <div class="mt-8 flex items-center justify-center gap-2.5">
+        <span class="text-[11px] uppercase tracking-widest text-stone-500 font-medium">Water:</span>
+        <div class="inline-flex items-center gap-2 bg-white/65 backdrop-blur-md rounded-full px-3 py-1.5 border border-stone-200/70">
+          <button data-theme-btn="slate" class="theme-btn h-5 w-5 rounded-full bg-[#385E7D] ring-2 ring-stone-900 ring-offset-1 transition cursor-pointer" title="Slate Blue"></button>
+          <button data-theme-btn="teal" class="theme-btn h-5 w-5 rounded-full bg-[#1F6E70] opacity-70 hover:opacity-100 transition cursor-pointer" title="Midnight Teal"></button>
+          <button data-theme-btn="champagne" class="theme-btn h-5 w-5 rounded-full bg-[#9E7C4E] opacity-70 hover:opacity-100 transition cursor-pointer" title="Warm Sand / Champagne"></button>
+          <button data-theme-btn="burgundy" class="theme-btn h-5 w-5 rounded-full bg-[#7A2B3D] opacity-70 hover:opacity-100 transition cursor-pointer" title="Burgundy"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Wishes / Capsules Grid -->
+    <main class="w-full max-w-6xl mx-auto px-5 sm:px-8 pt-6 pb-32 flex-1">
+      <!-- Filter Pills -->
+      <div id="filterBar" class="flex items-center justify-center gap-2 mb-8 flex-wrap">
+        <button data-filter="all" class="filter-pill rounded-full px-4 py-1.5 text-xs font-medium bg-stone-900 text-white shadow-sm transition cursor-pointer">All</button>
+        <button data-filter="open" class="filter-pill rounded-full px-4 py-1.5 text-xs font-medium bg-white/75 text-stone-700 hover:bg-white border border-stone-200/80 transition cursor-pointer">Open Now</button>
+        <button data-filter="sealed" class="filter-pill rounded-full px-4 py-1.5 text-xs font-medium bg-white/75 text-stone-700 hover:bg-white border border-stone-200/80 transition cursor-pointer">Sealed for 2027</button>
+      </div>
+
+      <!-- Wishes Container -->
+      <div id="wishesContainer" class="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7">
+        <!-- Dynamically populated -->
+      </div>
+    </main>
+
+    <!-- Minimal Footer inside the Deep Water -->
+    <footer class="w-full max-w-6xl mx-auto px-5 sm:px-8 pb-12 pt-6">
+      <div class="footer-glass rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-5 text-white">
+        <div class="text-center sm:text-left">
+          <p class="font-serif italic text-2xl leading-none mb-1.5">2027 New Year Vessel</p>
+          <p class="text-xs text-white/75">Tap anywhere for ripples • Scroll to fill • Zero sign-up required</p>
+        </div>
+
+        <div class="flex items-center gap-2.5 bg-black/20 rounded-full px-3.5 py-2 border border-white/15">
+          <span class="text-[11px] text-white/80 mr-1">Tint:</span>
+          <button data-theme-btn="slate" class="theme-btn h-5 w-5 rounded-full bg-[#4F7EA3] ring-2 ring-white transition cursor-pointer" title="Slate Blue"></button>
+          <button data-theme-btn="teal" class="theme-btn h-5 w-5 rounded-full bg-[#2A8A8C] opacity-70 hover:opacity-100 transition cursor-pointer" title="Midnight Teal"></button>
+          <button data-theme-btn="champagne" class="theme-btn h-5 w-5 rounded-full bg-[#B89563] opacity-70 hover:opacity-100 transition cursor-pointer" title="Warm Sand"></button>
+          <button data-theme-btn="burgundy" class="theme-btn h-5 w-5 rounded-full bg-[#963B50] opacity-70 hover:opacity-100 transition cursor-pointer" title="Burgundy"></button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Floating Leave a Wish Button -->
+  <button id="fabWishBtn" class="fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 px-5 py-3.5 shadow-2xl shadow-black/30 flex items-center gap-2 text-sm font-medium transition transform hover:scale-105 active:scale-95 cursor-pointer">
+    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+    <span>Leave a Wish</span>
+  </button>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 opacity-0 -translate-y-4 pointer-events-none rounded-full bg-stone-900 text-stone-50 px-5 py-2.5 text-xs sm:text-sm font-medium shadow-xl flex items-center gap-2 whitespace-nowrap">
+    <span id="toastIcon">✨</span>
+    <span id="toastMsg">Saved</span>
+  </div>
+
+  <!-- MODAL 1: Rich Wish Composer -->
+  <div id="wishModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="w-full max-w-lg max-h-[92vh] overflow-y-auto no-scrollbar rounded-[28px] bg-[#FAF7F2] border border-white shadow-2xl p-6 sm:p-8 relative">
+      <button id="closeWishModalBtn" class="absolute top-5 right-5 h-9 w-9 rounded-full bg-stone-200/80 hover:bg-stone-300/80 flex items-center justify-center text-stone-700 transition cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+
+      <div class="mb-5">
+        <span class="text-[11px] uppercase tracking-[0.2em] text-stone-500 font-medium">No sign-up needed</span>
+        <h2 class="font-serif text-3xl sm:text-4xl text-stone-900 mt-1">Drop a Wish</h2>
+      </div>
+
+      <form id="wishForm" class="space-y-5">
+        <!-- Anti-spam honeypot field (hidden from real users) -->
+        <input type="text" id="website_url" name="website_url" tabindex="-1" autocomplete="off" class="hidden" aria-hidden="true" />
+
+        <!-- Sender Name + Mood Color Dot -->
+        <div class="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+          <div class="sm:col-span-3">
+            <label for="senderName" class="block text-xs font-medium text-stone-600 mb-1.5">Your Name <span class="text-stone-400">(optional)</span></label>
+            <input id="senderName" type="text" placeholder="Anonymous" class="w-full rounded-2xl bg-white border border-stone-200 px-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-800/15 focus:border-stone-400 transition" />
+          </div>
+          <div class="sm:col-span-2">
+            <span class="block text-xs font-medium text-stone-600 mb-1.5">Mood Dot</span>
+            <div class="flex items-center gap-2 bg-white border border-stone-200 rounded-2xl px-3 py-2 justify-between">
+              <button type="button" data-mood="slate" class="mood-btn h-6 w-6 rounded-full bg-[#385E7D] ring-2 ring-stone-900 ring-offset-1 cursor-pointer transition" title="Slate Blue"></button>
+              <button type="button" data-mood="sand" class="mood-btn h-6 w-6 rounded-full bg-[#C4A47C] opacity-65 hover:opacity-100 cursor-pointer transition" title="Warm Sand"></button>
+              <button type="button" data-mood="burgundy" class="mood-btn h-6 w-6 rounded-full bg-[#7A2B3D] opacity-65 hover:opacity-100 cursor-pointer transition" title="Burgundy"></button>
+              <button type="button" data-mood="teal" class="mood-btn h-6 w-6 rounded-full bg-[#1F6E70] opacity-65 hover:opacity-100 cursor-pointer transition" title="Teal"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Unlimited Message Textarea -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="wishText" class="text-xs font-medium text-stone-600">Your Message</label>
+            <span id="charHint" class="text-[11px] text-stone-400">No character limit</span>
+          </div>
+          <textarea id="wishText" rows="4" placeholder="Write as little or as much as you want—a quick wish or a full letter for 2027..." class="w-full rounded-2xl bg-white border border-stone-200 px-4 py-3 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-800/15 focus:border-stone-400 transition resize-y"></textarea>
+        </div>
+
+        <!-- Multiple Photos (up to 3) with Client-Side Compression -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs font-medium text-stone-600">Polaroid Photos <span class="text-stone-400">(up to 3, auto-compressed)</span></label>
+            <span id="photoCountLabel" class="text-[11px] text-stone-400">0/3</span>
+          </div>
+
+          <div id="dropZone" class="rounded-2xl border border-dashed border-stone-300 bg-white/70 hover:bg-white p-3.5 text-center transition cursor-pointer">
+            <input id="imageInput" type="file" accept="image/*" multiple class="hidden" />
+            <div class="flex items-center justify-center gap-2 text-xs text-stone-600 py-1">
+              <svg class="w-4 h-4 text-stone-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              <span>Tap to add photos (auto-resized to ~1200px WebP/JPEG)</span>
+            </div>
+          </div>
+
+          <div id="compressedPreviews" class="hidden grid grid-cols-3 gap-2.5 mt-3"></div>
+        </div>
+
+        <!-- Voice Note Recorder (MediaRecorder + Live Web Audio Waveform + 3-min Max) -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs font-medium text-stone-600">Voice Note <span class="text-stone-400">(optional, 3:00 max)</span></label>
+            <span id="recordCountdown" class="text-[11px] font-mono text-stone-400">03:00 left</span>
+          </div>
+
+          <div class="rounded-2xl bg-white border border-stone-200 p-4">
+            <div class="flex items-center gap-3">
+              <button type="button" id="recordBtn" class="h-11 w-11 rounded-full bg-stone-900 hover:bg-stone-800 text-white flex items-center justify-center shadow-sm transition cursor-pointer flex-shrink-0" title="Record voice note">
+                <svg id="micIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/></svg>
+                <span id="stopIcon" class="hidden h-3.5 w-3.5 rounded-sm bg-rose-400"></span>
+              </button>
+
+              <div class="flex-1 min-w-0">
+                <p id="recordStatus" class="text-xs font-medium text-stone-800 mb-1">Tap mic to record</p>
+                <canvas id="waveformCanvas" class="w-full h-8 rounded-lg bg-stone-100/90 block"></canvas>
+              </div>
+            </div>
+
+            <div id="audioPreviewWrap" class="hidden mt-3 pt-3 border-t border-stone-100 flex items-center gap-3">
+              <audio id="audioPreview" controls class="w-full h-9"></audio>
+              <button type="button" id="discardAudioBtn" class="text-[11px] font-medium text-rose-600 hover:text-rose-700 whitespace-nowrap cursor-pointer">
+                Re-record
+              </button>
+            </div>
+
+            <p id="micError" class="hidden mt-2.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+              Microphone access is unavailable in this browser frame. You can still attach photos and write an unlimited message!
+            </p>
+          </div>
+        </div>
+
+        <button type="submit" class="w-full rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 py-3.5 text-sm font-medium shadow-lg shadow-stone-900/15 transition cursor-pointer">
+          Drop Wish
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 1B: Sender-Controlled Delivery Choice Pop-Up -->
+  <div id="deliveryModal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 modal-backdrop">
+    <div class="w-full max-w-md rounded-[28px] bg-[#FAF7F2] border border-white shadow-2xl p-6 sm:p-8 relative text-center">
+      <button id="closeDeliveryModalBtn" class="absolute top-5 right-5 h-8 w-8 rounded-full bg-stone-200/80 hover:bg-stone-300/80 flex items-center justify-center text-stone-700 transition cursor-pointer" title="Back to editing">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+
+      <div class="h-12 w-12 rounded-2xl bg-stone-900/5 text-stone-700 flex items-center justify-center mx-auto mb-4">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+      </div>
+
+      <span class="text-[11px] uppercase tracking-[0.2em] text-stone-500 font-medium">One last choice</span>
+      <h2 class="font-serif text-3xl text-stone-900 mt-1 mb-2">When should <span id="deliveryOwnerName">Anshin</span> read this?</h2>
+      <p class="text-xs text-stone-500 mb-6 leading-relaxed">
+        You are in full control of your wish. Choose whether it opens immediately or stays sealed until the new year.
+      </p>
+
+      <div class="space-y-3 text-left">
+        <button type="button" id="chooseOpenNowBtn" class="w-full rounded-2xl border border-stone-200 bg-white hover:border-stone-900 p-4 flex items-start gap-3.5 transition shadow-sm cursor-pointer group">
+          <div class="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center flex-shrink-0 group-hover:bg-emerald-100 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+          </div>
+          <div>
+            <p class="text-sm font-semibold text-stone-900">Let them read it now</p>
+            <p class="text-xs text-stone-500 mt-0.5 leading-snug">Appears immediately inside the vessel for everyone to see.</p>
+          </div>
+        </button>
+
+        <button type="button" id="chooseSealBtn" class="w-full rounded-2xl border border-stone-200 bg-white hover:border-stone-900 p-4 flex items-start gap-3.5 transition shadow-sm cursor-pointer group">
+          <div class="h-10 w-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center flex-shrink-0 group-hover:bg-amber-100 transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+          </div>
+          <div>
+            <p class="text-sm font-semibold text-stone-900">Seal until Jan 1, 2027 (Midnight)</p>
+            <p class="text-xs text-stone-500 mt-0.5 leading-snug">Stays locked behind a live countdown until New Year's—even for the owner.</p>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Wish Detail / Sealed Capsule Info -->
+  <div id="detailModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto no-scrollbar rounded-[28px] bg-[#FAF7F2] border border-white shadow-2xl p-6 sm:p-8 relative">
+      <button id="closeDetailModalBtn" class="absolute top-5 right-5 h-9 w-9 rounded-full bg-stone-200/80 hover:bg-stone-300/80 flex items-center justify-center text-stone-700 transition cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+      <div id="detailContent"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Create Your Own Vessel (Dual Links + OG Preview Card) -->
+  <div id="createModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="w-full max-w-md max-h-[92vh] overflow-y-auto no-scrollbar rounded-[28px] bg-[#FAF7F2] border border-white shadow-2xl p-6 sm:p-8 relative">
+      <button id="closeCreateModalBtn" class="absolute top-5 right-5 h-9 w-9 rounded-full bg-stone-200/80 hover:bg-stone-300/80 flex items-center justify-center text-stone-700 transition cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+
+      <span class="text-[11px] uppercase tracking-[0.2em] text-stone-500 font-medium">Instant Setup</span>
+      <h2 class="font-serif text-3xl text-stone-900 mt-1 mb-4">Create Your Own Vessel</h2>
+
+      <form id="createVesselForm" class="space-y-4">
+        <div>
+          <label for="newOwnerName" class="block text-xs font-medium text-stone-600 mb-1.5">Owner Name</label>
+          <input id="newOwnerName" type="text" required value="Anshin" placeholder="e.g., Anshin, Maya, The Squad" class="w-full rounded-2xl bg-white border border-stone-200 px-4 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-800/15" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-stone-600 mb-1.5">Default Water Theme</label>
+          <div class="flex items-center gap-2.5">
+            <button type="button" data-create-theme="slate" class="create-theme-btn flex-1 py-2 rounded-xl text-[11px] font-medium bg-[#385E7D] text-white ring-2 ring-stone-900 ring-offset-1 cursor-pointer">Slate</button>
+            <button type="button" data-create-theme="teal" class="create-theme-btn flex-1 py-2 rounded-xl text-[11px] font-medium bg-[#1F6E70] text-white opacity-75 cursor-pointer">Teal</button>
+            <button type="button" data-create-theme="champagne" class="create-theme-btn flex-1 py-2 rounded-xl text-[11px] font-medium bg-[#9E7C4E] text-white opacity-75 cursor-pointer">Sand</button>
+            <button type="button" data-create-theme="burgundy" class="create-theme-btn flex-1 py-2 rounded-xl text-[11px] font-medium bg-[#7A2B3D] text-white opacity-75 cursor-pointer">Burgundy</button>
+          </div>
+        </div>
+
+        <button type="submit" class="w-full rounded-full bg-stone-900 hover:bg-stone-800 text-stone-50 py-3 text-sm font-medium shadow-md transition cursor-pointer">
+          Generate Shareable Links
+        </button>
+      </form>
+
+      <!-- Generated Dual Links + WhatsApp Share + Social OG Preview -->
+      <div id="generatedLinksBox" class="mt-6 pt-5 border-t border-stone-200/80 space-y-4">
+        <div>
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1">Public Share Link (for friends)</span>
+          <div class="flex items-center gap-2">
+            <input id="publicLinkInput" readonly value="https://vessel2027.app/?v=anshin-2027" class="flex-1 rounded-xl bg-white border border-stone-200 px-3 py-2 text-xs font-mono text-stone-700" />
+            <button type="button" data-copy-target="publicLinkInput" class="copy-btn rounded-xl bg-stone-900 text-white px-3 py-2 text-xs font-medium hover:bg-stone-800 transition cursor-pointer">Copy</button>
+          </div>
+          <a id="whatsappShareBtn" href="https://wa.me/?text=Drop%20a%20wish%20in%20Anshin's%202027%20Vessel%20%F0%9F%92%A7%20https%3A%2F%2Fvessel2027.app%2F%3Fv%3Danshin-2027" target="_blank" rel="noopener noreferrer" class="mt-2 w-full rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-white py-2.5 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 004.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91C21.96 6.45 17.5 2 12.04 2zm5.79 14.12c-.24.67-1.4 1.28-1.93 1.36-.5.07-1.12.1-1.81-.12-.42-.13-.95-.31-1.64-.61-2.88-1.24-4.76-4.14-4.9-4.33-.14-.19-1.17-1.56-1.17-2.97 0-1.41.74-2.1 1-2.39.26-.29.57-.36.76-.36h.55c.18 0 .42-.07.65.5.24.57.82 1.99.89 2.13.07.14.12.31.02.5-.1.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.59.17.29.74 1.22 1.59 1.98 1.09.97 2.01 1.27 2.3 1.41.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.38-.24.65-.14.26.1 1.67.79 1.96.93.29.14.48.21.55.33.07.12.07.69-.17 1.36z"/></svg>
+            <span>Share on WhatsApp / Status</span>
+          </a>
+        </div>
+
+        <div>
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-amber-800 mb-1">Private Owner Key Link (delete spam only)</span>
+          <div class="flex items-center gap-2">
+            <input id="ownerLinkInput" readonly value="https://vessel2027.app/?v=anshin-2027&key=9f4k2x" class="flex-1 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-mono text-amber-950" />
+            <button type="button" data-copy-target="ownerLinkInput" class="copy-btn rounded-xl bg-amber-900 text-amber-50 px-3 py-2 text-xs font-medium hover:bg-amber-950 transition cursor-pointer">Copy</button>
+          </div>
+        </div>
+
+        <!-- WhatsApp / Social Open Graph Preview Card -->
+        <div>
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 mb-1.5">WhatsApp / Social Link Preview</span>
+          <div class="rounded-2xl overflow-hidden border border-stone-200 bg-white shadow-sm">
+            <div class="h-24 w-full flex flex-col items-center justify-center text-white px-4 text-center" style="background: linear-gradient(135deg, var(--water-mid), var(--water-deep));">
+              <span class="font-serif italic text-xl leading-tight" id="ogPreviewHeading">Anshin's 2027 Vessel</span>
+              <span class="text-[10px] uppercase tracking-[0.2em] text-white/75 mt-1">New Year Time Capsule</span>
+            </div>
+            <div class="p-3 bg-[#F7F7F5]">
+              <p class="text-[10px] uppercase tracking-wider text-stone-400 font-medium">vessel2027.app</p>
+              <p class="text-xs font-semibold text-stone-900 mt-0.5" id="ogPreviewTitle">Drop a wish in Anshin's 2027 Vessel</p>
+              <p class="text-[11px] text-stone-500 mt-0.5 leading-snug">Write an unlimited letter, attach polaroid photos, or record a voice note. No sign-up needed.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. STATE, MOOD DOTS & SAMPLE DATA
+    // =========================================================================
+    const MOOD_COLORS = {
+      slate: { hex: '#385E7D', label: 'Slate Blue' },
+      sand: { hex: '#C4A47C', label: 'Warm Sand' },
+      burgundy: { hex: '#7A2B3D', label: 'Burgundy' },
+      teal: { hex: '#1F6E70', label: 'Teal' },
+    };
+
+    const SAMPLE_WISHES = [
+      {
+        id: 'sw1',
+        name: 'Elena',
+        date: 'Dec 26, 2026',
+        mood: 'sand',
+        isSealed: false,
+        message: 'May 2027 bring you slow mornings, unexpected laughter, and the courage to chase every quiet dream you kept in your notes app this year. Whenever things get noisy, come back and read how much everyone is rooting for you.',
+        images: [
+          {
+            dataUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80',
+            caption: 'Calm waters ahead',
+          },
+        ],
+        audioUrl: null,
+        hasMockVoice: false,
+        voiceDuration: '0:00',
+      },
+      {
+        id: 'sw2',
+        name: 'Rohan',
+        date: 'Dec 26, 2026',
+        mood: 'slate',
+        isSealed: true,
+        message: 'Sealed until New Year midnight!',
+        images: [],
+        audioUrl: null,
+        hasMockVoice: true,
+        voiceDuration: '0:18',
+      },
+      {
+        id: 'sw3',
+        name: 'Meera & Dev',
+        date: 'Dec 25, 2026',
+        mood: 'burgundy',
+        isSealed: false,
+        message: 'Here is to more late-night chai, terrible karaoke, and spontaneous road trips in the new year. Happy 2027!',
+        images: [
+          {
+            dataUrl: 'https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=900&q=80',
+            caption: 'To 2027 nights',
+          },
+          {
+            dataUrl: 'https://images.unsplash.com/photo-1467810563316-b5476525c0f9?auto=format&fit=crop&w=900&q=80',
+            caption: 'Midnight spark',
+          },
+        ],
+        audioUrl: null,
+        hasMockVoice: false,
+        voiceDuration: '0:00',
+      },
+      {
+        id: 'sw4',
+        name: 'Anonymous',
+        date: 'Dec 24, 2026',
+        mood: 'teal',
+        isSealed: true,
+        message: 'Sealed until New Year midnight!',
+        images: [],
+        audioUrl: null,
+        hasMockVoice: false,
+        voiceDuration: '0:00',
+      },
+    ];
+
+    let state = {
+      ownerName: 'Anshin',
+      slug: 'anshin-2027',
+      secretKey: '9f4k2x',
+      isOwnerMode: false,      // Strictly for deleting spam wishes
+      useSampleWishes: true,   // Sample vs Empty Fresh Vessel toggle
+      filter: 'all',           // 'all' | 'open' | 'sealed'
+      theme: 'slate',
+      wishes: [...SAMPLE_WISHES],
+    };
+
+    let pendingWish = null;
+
+    // =========================================================================
+    // 2. HELPERS (HTML Escape & Toast)
+    // =========================================================================
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function showToast(msg, icon = '✨') {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = msg;
+      document.getElementById('toastIcon').textContent = icon;
+      toast.classList.remove('opacity-0', '-translate-y-4');
+      toast.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => {
+        toast.classList.add('opacity-0', '-translate-y-4');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2800);
+    }
+
+    // =========================================================================
+    // 3. LIVE COUNTDOWN HELPER (Per-Wish Sealed Capsules)
+    // =========================================================================
+    function getCountdownString() {
+      const target = new Date('2027-01-01T00:00:00').getTime();
+      const diff = Math.max(0, target - Date.now());
+      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+      const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+      const mins = Math.floor((diff / (1000 * 60)) % 60);
+      const secs = Math.floor((diff / 1000) % 60);
+      return `${String(days).padStart(2, '0')}d ${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+    }
+
+    function updateSealedCountdowns() {
+      const str = getCountdownString();
+      document.querySelectorAll('.sealed-countdown-value').forEach((el) => {
+        el.textContent = str;
+      });
+    }
+    setInterval(updateSealedCountdowns, 1000);
+
+    // =========================================================================
+    // 3B. DYNAMIC WATER PHYSICS CANVAS
+    // =========================================================================
+    const canvas = document.getElementById('waterCanvas');
+    const ctx = canvas.getContext('2d');
+    const depthReadout = document.getElementById('depthReadout');
+    let cw = window.innerWidth;
+    let ch = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let time = 0;
+    let scrollProgress = 0;
+    let smoothProgress = 0;
+    let lastScrollY = window.scrollY;
+    let sloshEnergy = 0;
+    let splashPulse = 0;
+    let tiltGamma = 0;
+    let smoothTilt = 0;
+
+    // Expanding tap/click water ripples
+    const ripples = [];
+
+    // Ambient floating bubbles
+    const bubbles = Array.from({ length: 30 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 1.5 + Math.random() * 4.5,
+      speed: 0.014 + Math.random() * 0.032,
+      wobble: Math.random() * Math.PI * 2,
+      alpha: 0.14 + Math.random() * 0.25,
+    }));
+
+    function resizeCanvas() {
+      cw = window.innerWidth;
+      ch = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = cw * dpr;
+      canvas.height = ch * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function updateScrollMetrics() {
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const y = window.scrollY;
+      scrollProgress = Math.min(1, Math.max(0, y / maxScroll));
+      const delta = y - lastScrollY;
+      sloshEnergy = Math.max(-28, Math.min(28, sloshEnergy + delta * 0.24));
+      lastScrollY = y;
+      depthReadout.textContent = `${Math.round(scrollProgress * 100)}% full`;
+    }
+
+    function spawnRipple(x, y, maxR = 140) {
+      ripples.push({ x, y, r: 6, maxR, alpha: 0.55 });
+    }
+
+    function triggerSplash() {
+      splashPulse = 24;
+      sloshEnergy += 18;
+      spawnRipple(cw * 0.5, ch * 0.55, 220);
+    }
+
+    // Spawn expanding ripples on tap/click anywhere on the page
+    window.addEventListener('pointerdown', (e) => {
+      spawnRipple(e.clientX, e.clientY, 130);
+    }, { passive: true });
+
+    // DeviceOrientationEvent tilt support (with iOS permission button)
+    let tiltEnabled = false;
+    function handleOrientation(e) {
+      if (typeof e.gamma === 'number') {
+        tiltGamma = Math.max(-1, Math.min(1, e.gamma / 30));
+      }
+    }
+
+    document.getElementById('tiltBtn').addEventListener('click', async () => {
+      if (tiltEnabled) {
+        window.removeEventListener('deviceorientation', handleOrientation);
+        tiltEnabled = false;
+        tiltGamma = 0;
+        document.getElementById('tiltLabel').textContent = 'Tilt';
+        showToast('Device tilt off', '📱');
+        return;
+      }
+
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm === 'granted') {
+            window.addEventListener('deviceorientation', handleOrientation);
+            tiltEnabled = true;
+            document.getElementById('tiltLabel').textContent = 'Tilt On';
+            showToast('Tilt your phone to slosh the water!', '🌊');
+          } else {
+            showToast('Motion permission denied', '⚠️');
+          }
+        } catch (err) {
+          showToast('Tilt unavailable here', '📱');
+        }
+      } else if (typeof DeviceOrientationEvent !== 'undefined') {
+        window.addEventListener('deviceorientation', handleOrientation);
+        tiltEnabled = true;
+        document.getElementById('tiltLabel').textContent = 'Tilt On';
+        showToast('Tilt enabled (works on mobile gyro)', '🌊');
+      } else {
+        showToast('Gyroscope not supported on this device', '📱');
+      }
+    });
+
+    function getThemeColors() {
+      const s = getComputedStyle(document.body);
+      return {
+        top: s.getPropertyValue('--water-top').trim(),
+        mid: s.getPropertyValue('--water-mid').trim(),
+        deep: s.getPropertyValue('--water-deep').trim(),
+        caustic: s.getPropertyValue('--caustic').trim(),
+      };
+    }
+
+    function drawWaveLayer(baseY, amp, freq, phase, color, totalTilt) {
+      ctx.beginPath();
+      const step = Math.max(12, Math.floor(cw / 60));
+      for (let x = 0; x <= cw + step; x += step) {
+        const normX = x / cw;
+        const tiltOffset = (normX - 0.5) * totalTilt;
+        const wave =
+          Math.sin(x * freq + phase) * amp +
+          Math.cos(x * freq * 1.85 - phase * 0.7) * (amp * 0.42);
+        const y = baseY + wave + tiltOffset;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.lineTo(cw, ch + 50);
+      ctx.lineTo(0, ch + 50);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    function renderWater() {
+      time += 0.018;
+      smoothProgress += (scrollProgress - smoothProgress) * 0.085;
+      smoothTilt += (tiltGamma - smoothTilt) * 0.08;
+      sloshEnergy *= 0.92;
+      splashPulse *= 0.91;
+
+      ctx.clearRect(0, 0, cw, ch);
+
+      const colors = getThemeColors();
+      const minY = ch * 0.85;
+      const maxY = ch * 0.07;
+      const surfaceY = minY - smoothProgress * (minY - maxY);
+
+      const amp = 8 + Math.abs(sloshEnergy) * 0.65 + splashPulse * 0.45;
+      const totalTilt = sloshEnergy * 0.85 + smoothTilt * (ch * 0.16);
+
+      // Back wave
+      drawWaveLayer(surfaceY - 12, amp * 0.9, 0.0085, time * 1.05, colors.top, -totalTilt * 0.55);
+
+      // Main water body gradient
+      const grad = ctx.createLinearGradient(0, surfaceY, 0, ch);
+      grad.addColorStop(0, colors.mid);
+      grad.addColorStop(1, colors.deep);
+      drawWaveLayer(surfaceY, amp, 0.0068, -time * 1.35 + 1.4, grad, totalTilt);
+
+      // Caustic shimmer highlight along crest
+      ctx.beginPath();
+      const step = Math.max(14, Math.floor(cw / 56));
+      for (let x = 0; x <= cw + step; x += step) {
+        const normX = x / cw;
+        const y =
+          surfaceY +
+          Math.sin(x * 0.0068 - time * 1.35 + 1.4) * amp +
+          Math.cos(x * 0.0126 + time * 0.9) * (amp * 0.42) +
+          (normX - 0.5) * totalTilt;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = colors.caustic;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Rising bubbles clipped under surface
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, surfaceY + 6, cw, ch - surfaceY);
+      ctx.clip();
+      for (const b of bubbles) {
+        b.y -= b.speed * 0.06;
+        if (b.y < 0) {
+          b.y = 1.06;
+          b.x = Math.random();
+        }
+        const bx = b.x * cw + Math.sin(time * 1.5 + b.wobble) * 14;
+        const by = surfaceY + b.y * (ch - surfaceY + 60);
+        ctx.beginPath();
+        ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,255,255,${b.alpha})`;
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Tap/Click expanding ripples
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.r += 3.2;
+        rp.alpha *= 0.955;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255,255,255,${rp.alpha * 0.7})`;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r * 0.65, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255,255,255,${rp.alpha * 0.4})`;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        if (rp.alpha < 0.02 || rp.r > rp.maxR) ripples.splice(i, 1);
+      }
+
+      requestAnimationFrame(renderWater);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('scroll', updateScrollMetrics, { passive: true });
+    resizeCanvas();
+    updateScrollMetrics();
+    renderWater();
+
+    // =========================================================================
+    // 4. RENDER UI (Sealed Capsules vs Unlocked Glassmorphic Cards)
+    // =========================================================================
+    let activeAudio = null;
+    let activeMockTimer = null;
+    let activeCardId = null;
+
+    function stopAllAudio() {
+      if (activeAudio) {
+        activeAudio.pause();
+        activeAudio = null;
+      }
+      if (activeMockTimer) {
+        clearInterval(activeMockTimer);
+        activeMockTimer = null;
+      }
+      if (activeCardId) {
+        const el = document.querySelector(`[data-voice-card="${activeCardId}"]`);
+        if (el) {
+          el.classList.remove('playing');
+          el.querySelector('.play-icon')?.classList.remove('hidden');
+          el.querySelector('.pause-icon')?.classList.add('hidden');
+          const bar = el.querySelector('.progress-fill');
+          if (bar) bar.style.width = '0%';
+        }
+        activeCardId = null;
+      }
+    }
+
+    function toggleVoicePlayback(wish, event) {
+      event.stopPropagation();
+      const wrap = document.querySelector(`[data-voice-card="${wish.id}"]`);
+      if (!wrap) return;
+      if (activeCardId === wish.id) {
+        stopAllAudio();
+        return;
+      }
+      stopAllAudio();
+      activeCardId = wish.id;
+      wrap.classList.add('playing');
+      wrap.querySelector('.play-icon').classList.add('hidden');
+      wrap.querySelector('.pause-icon').classList.remove('hidden');
+      const progressEl = wrap.querySelector('.progress-fill');
+
+      if (wish.audioUrl) {
+        const audio = new Audio(wish.audioUrl);
+        activeAudio = audio;
+        audio.ontimeupdate = () => {
+          progressEl.style.width = `${audio.duration ? (audio.currentTime / audio.duration) * 100 : 0}%`;
+        };
+        audio.onended = stopAllAudio;
+        audio.play().catch(stopAllAudio);
+      } else {
+        let pct = 0;
+        activeMockTimer = setInterval(() => {
+          pct += 2.5;
+          progressEl.style.width = `${Math.min(100, pct)}%`;
+          if (pct >= 100) stopAllAudio();
+        }, 120);
+      }
+    }
+
+    function deleteWish(id, event) {
+      event.stopPropagation();
+      state.wishes = state.wishes.filter((w) => w.id !== id);
+      renderApp();
+      showToast('Wish removed by owner', '🗑️');
+    }
+
+    function renderApp() {
+      // Update owner title
+      const cleanName = state.ownerName.trim().endsWith('s') || state.ownerName.trim().endsWith("'s")
+        ? state.ownerName.trim()
+        : `${state.ownerName.trim()}'s`;
+      document.getElementById('vesselTitle').innerHTML = `${escapeHtml(cleanName)} <span class="italic font-normal text-stone-700">2027 Vessel</span>`;
+      document.getElementById('ownerSlugHint').textContent = state.slug;
+      document.getElementById('deliveryOwnerName').textContent = state.ownerName.trim();
+
+      // Owner mode toggle UI
+      const ownerBtn = document.getElementById('toggleOwnerBtn');
+      const ownerBanner = document.getElementById('ownerBanner');
+      if (state.isOwnerMode) {
+        ownerBtn.className = 'rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 bg-amber-100 text-amber-950 border-amber-300';
+        document.getElementById('ownerToggleLabel').textContent = 'Owner Mode: On';
+        ownerBanner.classList.remove('hidden');
+      } else {
+        ownerBtn.className = 'rounded-full px-3 py-1 font-medium border transition cursor-pointer flex items-center gap-1.5 bg-white text-stone-700 border-stone-300 hover:bg-stone-50';
+        document.getElementById('ownerToggleLabel').textContent = 'Owner Mode: Off';
+        ownerBanner.classList.add('hidden');
+      }
+
+      // Sample vs Empty toggle label
+      document.getElementById('toggleDataBtn').textContent = state.useSampleWishes ? 'Sample Wishes' : 'Empty Fresh Vessel';
+
+      // Wish counter
+      document.getElementById('wishCount').textContent = state.wishes.length;
+      document.getElementById('wishCountLabel').textContent = state.wishes.length === 1 ? 'Wish Inside' : 'Wishes Inside';
+
+      const filterBar = document.getElementById('filterBar');
+      if (state.wishes.length > 0) filterBar.classList.remove('hidden');
+      else filterBar.classList.add('hidden');
+
+      // Render container
+      const container = document.getElementById('wishesContainer');
+      container.innerHTML = '';
+
+      if (state.wishes.length === 0) {
+        container.className = 'grid grid-cols-1 gap-6';
+        container.innerHTML = `
+          <div class="glass-card rounded-[32px] py-16 px-6 text-center max-w-xl mx-auto w-full">
+            <div class="h-12 w-12 rounded-2xl bg-stone-900/5 text-stone-500 flex items-center justify-center mx-auto mb-4">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/></svg>
+            </div>
+            <h3 class="font-serif italic text-3xl text-stone-800 mb-2">Still waters.</h3>
+            <p class="text-sm text-stone-500 max-w-sm mx-auto mb-6">This vessel is fresh and empty. Be the first to drop a letter, polaroid photo, or voice note into 2027.</p>
+            <button id="emptyDropBtn" class="rounded-full bg-stone-900 text-white px-6 py-2.5 text-xs font-medium hover:bg-stone-800 transition cursor-pointer">
+              Drop First Wish
+            </button>
+          </div>
+        `;
+        document.getElementById('emptyDropBtn').addEventListener('click', openWishModal);
+        return;
+      }
+
+      const filtered = state.wishes.filter((w) => {
+        if (state.filter === 'open') return !w.isSealed;
+        if (state.filter === 'sealed') return Boolean(w.isSealed);
+        return true;
+      });
+
+      container.className = 'grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7';
+
+      if (!filtered.length) {
+        container.innerHTML = `<div class="col-span-full glass-card rounded-[28px] py-14 text-center text-sm text-stone-500">No wishes match this filter.</div>`;
+        return;
+      }
+
+      const currentCountdown = getCountdownString();
+
+      filtered.forEach((w, idx) => {
+        const moodHex = (MOOD_COLORS[w.mood] || MOOD_COLORS.slate).hex;
+
+        if (w.isSealed) {
+          // SEALED UNTIL JAN 1, 2027 CARD
+          const bobClass = idx % 3 === 0 ? 'capsule-bob-a' : idx % 3 === 1 ? 'capsule-bob-b' : 'capsule-bob-c';
+          const cap = document.createElement('button');
+          cap.type = 'button';
+          cap.className = `sealed-capsule ${bobClass} rounded-[28px] p-7 text-center flex flex-col items-center justify-center gap-3 cursor-pointer relative min-h-[210px]`;
+          cap.innerHTML = `
+            ${
+              state.isOwnerMode
+                ? `<span data-del-id="${w.id}" class="del-btn absolute top-3.5 right-3.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 px-2.5 py-0.5 text-[10px] font-medium transition" title="Delete wish (Owner Mode)">Delete</span>`
+                : ''
+            }
+            <div class="h-12 w-12 rounded-full flex items-center justify-center shadow-inner border border-white/60" style="background:${moodHex}22; color:${moodHex};">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+            </div>
+            <div>
+              <p class="text-sm font-semibold text-stone-900">${escapeHtml(w.name || 'Anonymous')}</p>
+              <div class="inline-flex items-center gap-1.5 mt-1.5 rounded-full bg-amber-100/80 border border-amber-200/80 px-2.5 py-0.5">
+                <span class="h-2 w-2 rounded-full" style="background:${moodHex};"></span>
+                <span class="text-[10px] font-medium text-amber-950">Sealed until Jan 1, 2027</span>
+              </div>
+              <p class="sealed-countdown-value font-mono text-xs text-stone-600 mt-2.5 tracking-wide">${currentCountdown}</p>
+            </div>
+          `;
+          if (state.isOwnerMode) {
+            cap.querySelector('.del-btn')?.addEventListener('click', (e) => deleteWish(w.id, e));
+          }
+          cap.addEventListener('click', () => openSealedModal(w));
+          container.appendChild(cap);
+          return;
+        }
+
+        // OPEN NOW GLASSMORPHIC CARD
+        const hasVoice = Boolean(w.audioUrl || w.hasMockVoice);
+        const card = document.createElement('article');
+        card.className = 'glass-card rounded-[28px] p-6 sm:p-7 flex flex-col justify-between gap-5 cursor-pointer relative';
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between gap-3 mb-4">
+              <div class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 rounded-full shadow-sm" style="background:${moodHex};"></span>
+                <span class="text-xs font-semibold tracking-wide text-stone-800">${escapeHtml(w.name || 'Anonymous')}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] text-stone-500">${escapeHtml(w.date || '2027')}</span>
+                ${
+                  state.isOwnerMode
+                    ? `<button type="button" class="del-btn rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 px-2.5 py-0.5 text-[10px] font-medium transition cursor-pointer">Delete</button>`
+                    : ''
+                }
+              </div>
+            </div>
+
+            ${
+              w.images && w.images.length
+                ? `<div class="grid ${w.images.length === 1 ? 'grid-cols-1' : 'grid-cols-2'} gap-3 mb-4">
+                     ${w.images.slice(0, 3).map((img, i) => `
+                       <div class="polaroid ${i === 0 && w.images.length === 3 ? 'col-span-2' : ''}">
+                         <img src="${escapeHtml(img.dataUrl)}" alt="Wish polaroid" class="w-full ${w.images.length === 1 ? 'h-52' : 'h-32'} object-cover rounded-lg" loading="lazy" />
+                       </div>
+                     `).join('')}
+                   </div>`
+                : ''
+            }
+
+            <p class="text-[15px] leading-relaxed text-stone-700 whitespace-pre-wrap">${escapeHtml(w.message)}</p>
+          </div>
+
+          ${
+            hasVoice
+              ? `<div data-voice-card="${w.id}" class="rounded-2xl bg-stone-900/5 border border-stone-900/10 p-3 flex items-center gap-3">
+                   <button type="button" class="voice-play-btn h-10 w-10 rounded-full bg-stone-900 text-white flex items-center justify-center flex-shrink-0 hover:bg-stone-800 transition cursor-pointer">
+                     <svg class="play-icon w-4 h-4 ml-0.5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                     <svg class="pause-icon hidden w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                   </button>
+                   <div class="flex-1 min-w-0">
+                     <div class="flex items-center justify-between mb-1.5">
+                       <span class="text-[11px] font-medium text-stone-700">${w.audioUrl ? 'Voice Note' : 'Sample Voice Note'}</span>
+                       <span class="text-[10px] font-mono text-stone-500">${escapeHtml(w.voiceDuration || '0:12')}</span>
+                     </div>
+                     <div class="h-1.5 w-full rounded-full bg-stone-900/10 overflow-hidden">
+                       <div class="progress-fill h-full w-0 bg-stone-800 rounded-full transition-all duration-100"></div>
+                     </div>
+                   </div>
+                   <div class="flex items-center gap-[2px] h-5 pr-1">
+                     <span class="wave-bar w-0.5 h-3 bg-stone-500 rounded-full" style="animation-delay:0s"></span>
+                     <span class="wave-bar w-0.5 h-4 bg-stone-500 rounded-full" style="animation-delay:0.15s"></span>
+                     <span class="wave-bar w-0.5 h-2.5 bg-stone-500 rounded-full" style="animation-delay:0.3s"></span>
+                     <span class="wave-bar w-0.5 h-4 bg-stone-500 rounded-full" style="animation-delay:0.45s"></span>
+                   </div>
+                 </div>`
+              : ''
+          }
+        `;
+
+        if (state.isOwnerMode) {
+          card.querySelector('.del-btn')?.addEventListener('click', (e) => deleteWish(w.id, e));
+        }
+        if (hasVoice) {
+          card.querySelector('.voice-play-btn')?.addEventListener('click', (e) => toggleVoicePlayback(w, e));
+        }
+        card.addEventListener('click', () => openUnlockedModal(w));
+        container.appendChild(card);
+      });
+    }
+
+    function renderCompressedPreviews() {
+      photoCountLabel.textContent = `${compressedImages.length}/3`;
+      if (!compressedImages.length) {
+        compressedPreviews.classList.add('hidden');
+        compressedPreviews.innerHTML = '';
+        return;
+      }
+      compressedPreviews.classList.remove('hidden');
+      compressedPreviews.innerHTML = compressedImages
+        .map((img, i) => `
+          <div class="polaroid relative !p-1.5 !pb-3">
+            <img src="${img.dataUrl}" class="w-full h-20 object-cover rounded-lg" alt="Preview" />
+            <span class="block text-[9px] font-mono text-emerald-700 text-center mt-1.5 truncate">
+              ${img.originalKB}KB→${img.compressedKB}KB
+            </span>
+            <button type="button" data-rm-img="${i}" class="rm-img-btn absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-stone-900 text-white text-[11px] flex items-center justify-center shadow cursor-pointer">×</button>
+          </div>
+        `)
+        .join('');
+
+      compressedPreviews.querySelectorAll('.rm-img-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          compressedImages.splice(Number(btn.dataset.rmImg), 1);
+          renderCompressedPreviews();
+        });
+      });
+    }
+
+    async function handleSelectedFiles(fileList) {
+      const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+      const remaining = 3 - compressedImages.length;
+      if (remaining <= 0) {
+        showToast('Maximum 3 photos per wish', '📷');
+        return;
+      }
+      for (const file of files.slice(0, remaining)) {
+        try {
+          const res = await compressImageFile(file);
+          compressedImages.push(res);
+        } catch (err) {
+          console.warn('Image compression failed', err);
+        }
+      }
+      renderCompressedPreviews();
+    }
+
+    dropZone.addEventListener('click', () => imageInput.click());
+    imageInput.addEventListener('change', (e) => {
+      handleSelectedFiles(e.target.files);
+      imageInput.value = '';
+    });
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-stone-500');
+    });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-stone-500'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-stone-500');
+      handleSelectedFiles(e.dataTransfer.files);
+    });
+
+    // =========================================================================
+    // 6. VOICE NOTE RECORDER (Web Audio API AnalyserNode Waveform + 3-Min Cap)
+    // =========================================================================
+    const MAX_RECORD_SECS = 180; // 3 minutes max
+    let mediaRecorder = null;
+    let audioCtx = null;
+    let analyser = null;
+    let waveformRaf = null;
+    let audioChunks = [];
+    let recordedAudioDataUrl = null;
+    let recordedDurationStr = '0:00';
+    let isRecording = false;
+    let recordStartTime = 0;
+    let recordTimerInterval = null;
+
+    const wfCanvas = document.getElementById('waveformCanvas');
+    const wfCtx = wfCanvas.getContext('2d');
+    const recordBtn = document.getElementById('recordBtn');
+    const micIcon = document.getElementById('micIcon');
+    const stopIcon = document.getElementById('stopIcon');
+    const recordStatus = document.getElementById('recordStatus');
+    const recordCountdown = document.getElementById('recordCountdown');
+    const audioPreviewWrap = document.getElementById('audioPreviewWrap');
+    const audioPreview = document.getElementById('audioPreview');
+    const discardAudioBtn = document.getElementById('discardAudioBtn');
+    const micError = document.getElementById('micError');
+
+    function drawIdleWaveform() {
+      const w = wfCanvas.width = wfCanvas.offsetWidth || 220;
+      const h = wfCanvas.height = wfCanvas.offsetHeight || 32;
+      wfCtx.clearRect(0, 0, w, h);
+      wfCtx.strokeStyle = '#C8C2BA';
+      wfCtx.lineWidth = 2;
+      wfCtx.beginPath();
+      wfCtx.moveTo(0, h / 2);
+      wfCtx.lineTo(w, h / 2);
+      wfCtx.stroke();
+    }
+
+    function drawLiveWaveform() {
+      if (!isRecording || !analyser) return;
+      const w = wfCanvas.width = wfCanvas.offsetWidth || 220;
+      const h = wfCanvas.height = wfCanvas.offsetHeight || 32;
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+      analyser.getByteTimeDomainData(dataArray);
+
+      wfCtx.clearRect(0, 0, w, h);
+      wfCtx.lineWidth = 2;
+      wfCtx.strokeStyle = '#BE123C';
+      wfCtx.beginPath();
+      const sliceWidth = w / bufferLength;
+      let x = 0;
+      for (let i = 0; i < bufferLength; i++) {
+        const v = dataArray[i] / 128.0;
+        const y = (v * h) / 2;
+        if (i === 0) wfCtx.moveTo(x, y);
+        else wfCtx.lineTo(x, y);
+        x += sliceWidth;
+      }
+      wfCtx.lineTo(w, h / 2);
+      wfCtx.stroke();
+      waveformRaf = requestAnimationFrame(drawLiveWaveform);
+    }
+
+    function stopRecordingCleanup() {
+      isRecording = false;
+      clearInterval(recordTimerInterval);
+      cancelAnimationFrame(waveformRaf);
+      if (audioCtx) {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+      micIcon.classList.remove('hidden');
+      stopIcon.classList.add('hidden');
+      drawIdleWaveform();
+    }
+
+    recordBtn.addEventListener('click', async () => {
+      micError.classList.add('hidden');
+      if (isRecording && mediaRecorder) {
+        mediaRecorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        micError.classList.remove('hidden');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+
+        // Live Web Audio API waveform
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunks.push(e.data);
+        };
+        mediaRecorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(audioChunks, { type: 'audio/webm' });
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            recordedAudioDataUrl = reader.result;
+            audioPreview.src = recordedAudioDataUrl;
+            audioPreviewWrap.classList.remove('hidden');
+            recordStatus.textContent = 'Voice note ready';
+          };
+          reader.readAsDataURL(blob);
+          stopRecordingCleanup();
+        };
+
+        mediaRecorder.start();
+        isRecording = true;
+        recordStartTime = Date.now();
+        micIcon.classList.add('hidden');
+        stopIcon.classList.remove('hidden');
+        recordStatus.textContent = 'Recording... tap to stop';
+        drawLiveWaveform();
+
+        recordTimerInterval = setInterval(() => {
+          const elapsed = Math.floor((Date.now() - recordStartTime) / 1000);
+          const remaining = Math.max(0, MAX_RECORD_SECS - elapsed);
+          const rm = String(Math.floor(remaining / 60)).padStart(2, '0');
+          const rs = String(remaining % 60).padStart(2, '0');
+          recordCountdown.textContent = `${rm}:${rs} left`;
+          const em = Math.floor(elapsed / 60);
+          const es = String(elapsed % 60).padStart(2, '0');
+          recordedDurationStr = `${em}:${es}`;
+          if (remaining <= 0 && mediaRecorder.state === 'recording') {
+            mediaRecorder.stop();
+          }
+        }, 250);
+      } catch (err) {
+        micError.classList.remove('hidden');
+        stopRecordingCleanup();
+      }
+    });
+
+    discardAudioBtn.addEventListener('click', () => {
+      recordedAudioDataUrl = null;
+      recordedDurationStr = '0:00';
+      audioPreview.src = '';
+      audioPreviewWrap.classList.add('hidden');
+      recordCountdown.textContent = '03:00 left';
+      recordStatus.textContent = 'Tap mic to record';
+      drawIdleWaveform();
+    });
+
+    // =========================================================================
+    // 7. MODALS, MOOD PICKER, FORMS & CONTROLS
+    // =========================================================================
+    let selectedMood = 'slate';
+    document.querySelectorAll('.mood-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedMood = btn.dataset.mood;
+        document.querySelectorAll('.mood-btn').forEach((b) => {
+          b.classList.remove('ring-2', 'ring-stone-900', 'ring-offset-1');
+          b.classList.add('opacity-65');
+        });
+        btn.classList.add('ring-2', 'ring-stone-900', 'ring-offset-1');
+        btn.classList.remove('opacity-65');
+      });
+    });
+
+    const wishModal = document.getElementById('wishModal');
+    const deliveryModal = document.getElementById('deliveryModal');
+    const detailModal = document.getElementById('detailModal');
+    const createModal = document.getElementById('createModal');
+
+    function openWishModal() {
+      wishModal.classList.remove('hidden');
+      wishModal.classList.add('flex');
+      setTimeout(drawIdleWaveform, 50);
+    }
+    function closeWishModal() {
+      if (isRecording && mediaRecorder) mediaRecorder.stop();
+      wishModal.classList.add('hidden');
+      wishModal.classList.remove('flex');
+    }
+
+    document.getElementById('heroWishBtn').addEventListener('click', openWishModal);
+    document.getElementById('fabWishBtn').addEventListener('click', openWishModal);
+    document.getElementById('closeWishModalBtn').addEventListener('click', closeWishModal);
+    document.getElementById('closeDetailModalBtn').addEventListener('click', () => {
+      detailModal.classList.add('hidden');
+      detailModal.classList.remove('flex');
+    });
+    document.getElementById('openCreateModalBtn').addEventListener('click', () => {
+      createModal.classList.remove('hidden');
+      createModal.classList.add('flex');
+    });
+    document.getElementById('headerShareBtn').addEventListener('click', () => {
+      createModal.classList.remove('hidden');
+      createModal.classList.add('flex');
+    });
+    document.getElementById('closeCreateModalBtn').addEventListener('click', () => {
+      createModal.classList.add('hidden');
+      createModal.classList.remove('flex');
+    });
+    [wishModal, deliveryModal, detailModal, createModal].forEach((m) => {
+      m.addEventListener('click', (e) => {
+        if (e.target === m) {
+          m.classList.add('hidden');
+          m.classList.remove('flex');
+        }
+      });
+    });
+
+    // Live character counter hint (unlimited!)
+    document.getElementById('wishText').addEventListener('input', (e) => {
+      const len = e.target.value.length;
+      document.getElementById('charHint').textContent = len > 0 ? `${len} chars • No limit` : 'No character limit';
+    });
+
+    // Step 1: Validate & open Sender-Controlled Delivery Choice modal
+    document.getElementById('wishForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      // Honeypot check
+      if (document.getElementById('website_url').value.trim() !== '') {
+        closeWishModal();
+        return;
+      }
+
+      const name = document.getElementById('senderName').value.trim() || 'Anonymous';
+      const message = document.getElementById('wishText').value.trim();
+      if (!message && compressedImages.length === 0 && !recordedAudioDataUrl) {
+        showToast('Add a message, photo, or voice note', '💧');
+        return;
+      }
+
+      const today = new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+
+      pendingWish = {
+        id: 'w_' + Date.now(),
+        name,
+        date: today,
+        mood: selectedMood,
+        message: message || (recordedAudioDataUrl ? 'Sent a voice note for 2027.' : 'Shared a polaroid memory for 2027.'),
+        images: compressedImages.map((img) => ({ dataUrl: img.dataUrl })),
+        audioUrl: recordedAudioDataUrl,
+        hasMockVoice: false,
+        voiceDuration: recordedDurationStr || '0:05',
+      };
+
+      deliveryModal.classList.remove('hidden');
+      deliveryModal.classList.add('flex');
+    });
+
+    function finalizePendingWish(isSealed) {
+      if (!pendingWish) return;
+      state.wishes.unshift({ ...pendingWish, isSealed });
+      pendingWish = null;
+
+      deliveryModal.classList.add('hidden');
+      deliveryModal.classList.remove('flex');
+      closeWishModal();
+
+      // Reset composer
+      document.getElementById('wishForm').reset();
+      document.getElementById('charHint').textContent = 'No character limit';
+      compressedImages = [];
+      renderCompressedPreviews();
+      recordedAudioDataUrl = null;
+      recordedDurationStr = '0:00';
+      audioPreviewWrap.classList.add('hidden');
+      recordCountdown.textContent = '03:00 left';
+      recordStatus.textContent = 'Tap mic to record';
+
+      renderApp();
+      triggerSplash();
+      showToast(isSealed ? 'Sealed until Jan 1, 2027!' : 'Wish posted & open now!', isSealed ? '🔒' : '🌊');
+    }
+
+    document.getElementById('chooseOpenNowBtn').addEventListener('click', () => finalizePendingWish(false));
+    document.getElementById('chooseSealBtn').addEventListener('click', () => finalizePendingWish(true));
+    document.getElementById('closeDeliveryModalBtn').addEventListener('click', () => {
+      deliveryModal.classList.add('hidden');
+      deliveryModal.classList.remove('flex');
+    });
+
+    // Top preview control bar toggles
+    document.getElementById('toggleOwnerBtn').addEventListener('click', () => {
+      state.isOwnerMode = !state.isOwnerMode;
+      renderApp();
+      showToast(state.isOwnerMode ? 'Owner Mode enabled (delete only)' : 'Owner Mode off', '🔑');
+    });
+
+    document.getElementById('toggleDataBtn').addEventListener('click', () => {
+      state.useSampleWishes = !state.useSampleWishes;
+      stopAllAudio();
+      state.wishes = state.useSampleWishes ? [...SAMPLE_WISHES] : [];
+      renderApp();
+      triggerSplash();
+      showToast(state.useSampleWishes ? 'Loaded sample wishes' : 'Switched to empty fresh vessel', '💧');
+    });
+
+    // Filter pills
+    document.querySelectorAll('.filter-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.filter-pill').forEach((p) => {
+          p.classList.remove('bg-stone-900', 'text-white');
+          p.classList.add('bg-white/75', 'text-stone-700');
+        });
+        pill.classList.add('bg-stone-900', 'text-white');
+        pill.classList.remove('bg-white/75', 'text-stone-700');
+        state.filter = pill.dataset.filter;
+        renderApp();
+      });
+    });
+
+    // Water Tint Theme Switcher (Header & Footer)
+    function setWaterTheme(theme) {
+      state.theme = theme;
+      document.body.dataset.theme = theme;
+      document.querySelectorAll('.theme-btn').forEach((btn) => {
+        const active = btn.dataset.themeBtn === theme;
+        btn.classList.toggle('opacity-70', !active);
+        btn.classList.toggle('ring-2', active);
+        if (btn.closest('footer')) {
+          btn.classList.toggle('ring-white', active);
+        } else {
+          btn.classList.toggle('ring-stone-900', active);
+          btn.classList.toggle('ring-offset-1', active);
+        }
+      });
+      triggerSplash();
+    }
+    document.querySelectorAll('.theme-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setWaterTheme(btn.dataset.themeBtn));
+    });
+
+    // Create Your Own Vessel form + theme selector + dual links
+    let createSelectedTheme = 'slate';
+    document.querySelectorAll('.create-theme-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        createSelectedTheme = btn.dataset.createTheme;
+        document.querySelectorAll('.create-theme-btn').forEach((b) => {
+          b.classList.remove('ring-2', 'ring-stone-900', 'ring-offset-1');
+          b.classList.add('opacity-75');
+        });
+        btn.classList.add('ring-2', 'ring-stone-900', 'ring-offset-1');
+        btn.classList.remove('opacity-75');
+      });
+    });
+
+    document.getElementById('createVesselForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const rawName = document.getElementById('newOwnerName').value.trim() || 'Anshin';
+      const slugBase = rawName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'vessel';
+      const randomKey = Math.random().toString(36).slice(2, 8);
+      const slug = `${slugBase}-2027`;
+      const publicUrl = `https://vessel2027.app/?v=${slug}`;
+
+      state.ownerName = rawName;
+      state.slug = slug;
+      state.secretKey = randomKey;
+      setWaterTheme(createSelectedTheme);
+
+      document.getElementById('publicLinkInput').value = publicUrl;
+      document.getElementById('ownerLinkInput').value = `${publicUrl}&key=${randomKey}`;
+      const cleanName = rawName.endsWith('s') ? rawName : `${rawName}'s`;
+      document.getElementById('ogPreviewHeading').textContent = `${cleanName} 2027 Vessel`;
+      document.getElementById('ogPreviewTitle').textContent = `Drop a wish in ${cleanName} 2027 Vessel`;
+      document.getElementById('whatsappShareBtn').href = `https://wa.me/?text=${encodeURIComponent(`Drop a wish in ${cleanName} 2027 Vessel 💧 ${publicUrl}`)}`;
+
+      renderApp();
+      showToast('Shareable & owner links generated!', '🔗');
+    });
+
+    // One-click copy buttons using document.execCommand('copy')
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const input = document.getElementById(btn.dataset.copyTarget);
+        if (!input) return;
+        input.select();
+        input.setSelectionRange(0, 99999);
+        try {
+          document.execCommand('copy');
+          showToast('Copied to clipboard!', '📋');
+        } catch (err) {
+          showToast('Link selected—copy manually', '🔗');
+        }
+      });
+    });
+
+    // Boot
+    renderApp();
+  </script>
+</body>
+</html>
